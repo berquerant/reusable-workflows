@@ -19,9 +19,8 @@
 
 ## Documentation Version References
 
-- Usage examples in `docs/workflows/<name>.md` and `docs/actions/README.md` pin to the release tag in which that workflow/action was **last changed** (not necessarily the latest tag). Mismatched tags across docs are expected; do not bump unchanged ones.
-- When a workflow/action changes, update its doc example to the new tag after the release is tagged (follow-up commit).
-- `docs/README.md` uses `@v0.5.0` only as an illustrative example of pinning; it need not track releases.
+- Usage examples in `docs/workflows/<name>.md`, `docs/actions/README.md`, and `docs/README.md` must always be unified to the **latest release tag**.
+- Releases are performed via `mise run release <tag>` ([`scripts/release.sh`](scripts/release.sh)), which updates all documentation example tags to `<tag>`, commits, pushes to `origin/main`, and creates and pushes tag `<tag>`. Use `mise run release -- --dry-run <tag>` to preview before pushing.
 
 ## Composite Actions
 

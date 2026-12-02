@@ -9,7 +9,7 @@ jobs:
   snapshot:
     permissions:
       contents: read
-    uses: berquerant/reusable-workflows/.github/workflows/helm-chart-snapshot.yml@v0.2.0
+    uses: berquerant/reusable-workflows/.github/workflows/helm-chart-snapshot.yml@v0.10.2
     with:
       chart-name: fluent-sandbox
 ```
@@ -30,7 +30,9 @@ The caller repository is expected to provide:
 - `<generate-script> gen <chart-name> generated`: writes manifests to `tests/<chart-name>/generated/<value>`.
 - `tests/<chart-name>/golden/<value>`: golden snapshots to compare against.
 
-`generate-script` is executed as-is; pass only a trusted path.
+## Security
+
+`generate-script` is executed as-is on the runner; pass only a trusted, static path.
 
 ## Permissions
 
