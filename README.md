@@ -23,7 +23,7 @@ Usage examples in `docs/` are unified to the latest release tag. Check the [rele
 
 ## Release
 
-Run the release script from a clean `main` branch (use `--dry-run` to preview changes):
+Run the release script from a clean, up-to-date `main` branch (the script runs `mise run lint` automatically; use `--dry-run` to preview changes):
 
 ```bash
 mise run release -- --dry-run v0.10.3

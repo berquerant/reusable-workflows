@@ -74,7 +74,7 @@ if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
   exit 1
 fi
 
-if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
+if [ -n "$(git ls-remote --tags origin "refs/tags/${tag}")" ]; then
   echo "Error: tag '${tag}' already exists on origin" >&2
   exit 1
 fi
@@ -89,19 +89,22 @@ fi
 echo "Running mise run lint..."
 mise run lint
 
+shopt -s nullglob
 doc_files=(
   docs/README.md
   docs/actions/README.md
   docs/workflows/*.md
 )
+shopt -u nullglob
 
 changed_files=()
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
 for file in "${doc_files[@]}"; do
+  [ -f "$file" ] || continue
   tmp_file="$(mktemp "${tmp_dir}/release.XXXXXX")"
-  TAG="$tag" perl -pe 's/\@v[0-9]+\.[0-9]+\.[0-9]+/\@$ENV{TAG}/g' "$file" > "$tmp_file"
+  TAG="$tag" perl -pe 's{(berquerant/reusable-workflows/[^@\s]+|\(e\.g\. `)\@v[0-9]+\.[0-9]+\.[0-9]+}{$1\@$ENV{TAG}}g' "$file" > "$tmp_file"
   if ! cmp -s "$file" "$tmp_file"; then
     changed_files+=("$file")
     if [ "$dry_run" = true ]; then
