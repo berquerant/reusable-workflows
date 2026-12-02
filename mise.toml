@@ -23,4 +23,5 @@ run = "zizmor .github/workflows actions"
 
 [tasks.release]
 description = "Update doc tags, commit, push, and create/push release tag"
+depends = ["lint"]
 run = "scripts/release.sh"
