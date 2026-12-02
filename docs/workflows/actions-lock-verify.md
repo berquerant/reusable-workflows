@@ -9,16 +9,16 @@ jobs:
   actions-lock-verify:
     permissions:
       contents: read
-    uses: berquerant/reusable-workflows/.github/workflows/actions-lock-verify.yml@v0.1.0
+    uses: berquerant/reusable-workflows/.github/workflows/actions-lock-verify.yml@v0.10.2
 ```
 
 ## Inputs
 
-| Input | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `timeout-minutes` | `number` | `5` | Job timeout in minutes |
-| `working-directory` | `string` | `"."` | Working directory containing `.github/workflows/actions.lock` |
-| `extension-version` | `string` | `"v0.4.1"` | Pinned version tag of `github/gh-actions-lock` |
+| Input | Type | Required | Default | Description |
+| :--- | :--- | :---: | :--- | :--- |
+| `timeout-minutes` | `number` | no | `5` | Job timeout in minutes |
+| `working-directory` | `string` | no | `"."` | Working directory containing `.github/workflows/actions.lock` |
+| `extension-version` | `string` | no | `"v0.4.1"` | Pinned version tag of `github/gh-actions-lock` |
 
 ## Permissions
 

@@ -11,7 +11,7 @@ jobs:
   ci:
     permissions:
       contents: read # checkout repository for Go CI
-    uses: berquerant/reusable-workflows/.github/workflows/go-mise-ci.yml@v0.5.0
+    uses: berquerant/reusable-workflows/.github/workflows/go-mise-ci.yml@v0.10.2
     with:
       lint-command: mise run lint
       test-command: mise run test
@@ -35,6 +35,10 @@ jobs:
 ## Security
 
 `lint-command`, `test-command` and `build-command` are executed as shell commands on the runner. Pass only trusted, static values; never pass untrusted input (PR titles/bodies, `workflow_dispatch` inputs).
+
+## Notes
+
+- `working-directory` applies to the `check` commands and `govulncheck`'s `chdir` only. `go-version-file` and `cache-dependency-path` are relative to the **repository root**, so set them explicitly (e.g. `sub/go.mod`, `sub/go.sum`) when the module is in a subdirectory (and `run-govulncheck` is `true`).
 
 ## Permissions
 
