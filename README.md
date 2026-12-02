@@ -20,3 +20,12 @@ mise run lint
 ## Versioning of Examples
 
 Usage examples in `docs/` are unified to the latest release tag. Check the [releases](https://github.com/berquerant/reusable-workflows/releases) page for the newest tag. See `AGENTS.md` for the maintenance rule.
+
+## Release
+
+Run the release script from a clean `main` branch (use `--dry-run` to preview changes):
+
+```bash
+mise run release -- --dry-run v0.10.3
+mise run release v0.10.3
+```

@@ -20,7 +20,7 @@
 ## Documentation Version References
 
 - Usage examples in `docs/workflows/<name>.md`, `docs/actions/README.md`, and `docs/README.md` must always be unified to the **latest release tag**.
-- When a new release is tagged, update all documentation examples to the new tag in a follow-up commit.
+- Releases are performed via `mise run release <tag>` ([`scripts/release.sh`](scripts/release.sh)), which updates all documentation example tags to `<tag>`, commits, pushes to `origin/main`, and creates and pushes tag `<tag>`. Use `--dry-run` to preview before pushing.
 
 ## Composite Actions
 
