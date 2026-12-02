@@ -10,7 +10,7 @@ jobs:
     permissions:
       contents: write
       packages: write
-    uses: berquerant/reusable-workflows/.github/workflows/helm-chart-release.yml@v0.10.2
+    uses: berquerant/reusable-workflows/.github/workflows/helm-chart-release.yml@v0.10.3
 ```
 
 ## Inputs

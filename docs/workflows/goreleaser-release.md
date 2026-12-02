@@ -11,7 +11,7 @@ jobs:
   release:
     permissions:
       contents: write # create GitHub releases and upload release assets
-    uses: berquerant/reusable-workflows/.github/workflows/goreleaser-release.yml@v0.10.2
+    uses: berquerant/reusable-workflows/.github/workflows/goreleaser-release.yml@v0.10.3
     with:
       pre-release-command: make lint && make test
       version-package: github.com/berquerant/example/version
