@@ -45,28 +45,33 @@ jobs:
         uses: azure/setup-helm@v5.1.0
         with:
           version: ${{ inputs.helm-version }}
-      - name: Login to ghcr
-        uses: docker/login-action@v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Run chart-releaser
         uses: helm/chart-releaser-action@v1.9.0
         with:
           skip_existing: true
         env:
           CR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Login to ghcr
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Push to ghcr
         env:
           OCI_REGISTRY: ${{ inputs.oci-registry }}
           REPOSITORY: ${{ github.repository }}
         run: |
+          set -euo pipefail
           remote_url="${OCI_REGISTRY:-oci://ghcr.io/${REPOSITORY}/charts}"
-          find .cr-release-packages -type f | while read -r package; do
+          while IFS= read -r package; do
             name="$(helm show chart "$package" | yq .name)"
             version="$(helm show chart "$package" | yq .version)"
+            if [ -z "$name" ] || [ "$name" = "null" ] || [ -z "$version" ] || [ "$version" = "null" ]; then
+              echo "Failed to extract chart name or version from ${package}" >&2
+              exit 1
+            fi
             if ! helm pull "${remote_url}/${name}:${version}"; then
               helm push "$package" "$remote_url"
             fi
-          done
+          done < <(find .cr-release-packages -type f)

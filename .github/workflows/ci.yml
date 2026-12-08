@@ -31,6 +31,23 @@ jobs:
       - name: Lint
         run: mise run lint
 
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # checkout repository for zizmor security audit
+      security-events: write # upload zizmor SARIF findings to GitHub Code Scanning
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run zizmor
+        uses: zizmorcore/zizmor-action@v0.9.2
+        with:
+          inputs: .github/workflows actions
+
   actions-lock-verify:
     permissions:
       contents: read # checkout repository and verify actions.lock

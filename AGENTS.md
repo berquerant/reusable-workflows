@@ -13,7 +13,7 @@
 - **Timeouts**: Set explicit `timeout-minutes` on every job.
 - **Concurrency**: Managed at the caller workflow's top level.
 - **Supply-chain integrity**: Keep `uses:` references consistent with `.github/workflows/actions.lock` (via `gh actions-lock`) and verify `.github/workflows/actions.lock` in CI (`gh actions-lock --verify`).
-- **Linting**: Run `mise run lint` (`actionlint`, `ghalint`, `zizmor`) before committing workflow changes.
+- **Linting**: Run `mise run lint` (`actionlint`, `ghalint`) before committing workflow changes (`zizmor` runs in CI via `zizmorcore/zizmor-action`).
 - **Documentation**: Document each workflow in `docs/workflows/<name>.md` and add an entry to `docs/README.md`.
 - **Cross-repository edits**: When updating another repository to call workflows from this repository, create a git worktree under `.git-worktree/` inside this repository.
 
