@@ -30,9 +30,9 @@
 
 ## Tool Version Policy
 
-- Defaults that track upstream (`helm-version: latest`, `goreleaser-version: ~> v2`) are intentional: callers get fixes without a release here. Callers that need reproducibility must pin these inputs explicitly.
-- `rust-ci.yml` caches `cargo-audit` under the key `<os>-cargo-audit-v1`. The cached binary is not refreshed automatically; bump the `vN` suffix to force a reinstall (e.g. when RustSec requires a newer `cargo-audit`).
-- Document any such unpinned default in the workflow's doc page.
+- Default external tool versions (`helm-version`, `goreleaser-version`, `cargo-audit-version`) are pinned to concrete release versions for supply-chain safety and reproducibility. Callers may still override these inputs explicitly when needed.
+- `rust-ci.yml` caches `cargo-audit` under the key `<os>-cargo-audit-<cargo-audit-version>`, so bumping `cargo-audit-version` automatically refreshes the cached binary.
+- Document pinned default versions in each workflow's doc page.
 
 ## Smoke Tests
 

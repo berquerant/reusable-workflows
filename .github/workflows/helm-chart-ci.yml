@@ -10,9 +10,9 @@ on:
         type: string
         required: true
       helm-version:
-        description: Helm version to install via azure/setup-helm
+        description: Pinned Helm version to install via azure/setup-helm
         type: string
-        default: latest
+        default: v4.3.3
       timeout-minutes:
         description: Job timeout in minutes
         type: number

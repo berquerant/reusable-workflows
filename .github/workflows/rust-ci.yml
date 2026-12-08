@@ -37,6 +37,10 @@ on:
         description: Whether to run cargo audit
         type: boolean
         default: true
+      cargo-audit-version:
+        description: Pinned cargo-audit crate version to install
+        type: string
+        default: "0.23.0"
       timeout-minutes:
         description: Job timeout in minutes
         type: number
@@ -103,8 +107,8 @@ jobs:
           rustup install "$TOOLCHAIN"
           rustup default "$TOOLCHAIN"
           if [ -n "$COMPONENTS" ]; then
-            # shellcheck disable=SC2086
-            rustup component add $COMPONENTS
+            read -ra components <<< "$COMPONENTS"
+            rustup component add "${components[@]}"
           fi
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2.9.3
@@ -142,10 +146,12 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: ~/.cargo/bin/cargo-audit
-          key: ${{ runner.os }}-cargo-audit-v1
+          key: ${{ runner.os }}-cargo-audit-${{ inputs.cargo-audit-version }}
       - name: Install cargo-audit
         if: steps.cache-audit.outputs.cache-hit != 'true'
-        run: cargo install --locked cargo-audit
+        env:
+          CARGO_AUDIT_VERSION: ${{ inputs.cargo-audit-version }}
+        run: cargo install --locked --version "$CARGO_AUDIT_VERSION" cargo-audit
       - name: Run cargo audit
         working-directory: ${{ inputs.working-directory }}
         run: cargo audit

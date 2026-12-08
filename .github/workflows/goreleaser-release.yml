@@ -18,13 +18,17 @@ on:
         type: string
         default: ""
       goreleaser-version:
-        description: GoReleaser version constraint
+        description: Pinned GoReleaser version to install
         type: string
-        default: "~> v2"
+        default: v2.20.5
       goreleaser-args:
         description: Arguments passed to GoReleaser
         type: string
         default: release --clean
+      environment:
+        description: Optional GitHub Deployment Environment name for release protection rules
+        type: string
+        default: ""
       timeout-minutes:
         description: Job timeout in minutes
         type: number
@@ -34,6 +38,7 @@ jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: write # create GitHub releases and upload release assets
@@ -65,7 +70,11 @@ jobs:
             echo "VERSION=${version}" >> "$GITHUB_ENV"
           fi
           if [ -n "$INPUT_VERSION_PACKAGE" ]; then
-            echo "VERSION_PACKAGE=${INPUT_VERSION_PACKAGE}" >> "$GITHUB_ENV"
+            if [[ "$INPUT_VERSION_PACKAGE" == *$'\n'* || "$INPUT_VERSION_PACKAGE" == *$'\r'* ]]; then
+              echo "version-package must be a single line" >&2
+              exit 1
+            fi
+            printf 'VERSION_PACKAGE=%s\n' "$INPUT_VERSION_PACKAGE" >> "$GITHUB_ENV"
           fi
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7.3.0
