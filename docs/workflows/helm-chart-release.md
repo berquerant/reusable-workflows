@@ -17,8 +17,9 @@ jobs:
 
 | Input | Type | Required | Default | Description |
 | :--- | :--- | :---: | :--- | :--- |
-| `helm-version` | `string` | no | `latest` | Helm version to install via `azure/setup-helm` (unpinned by default; pin for reproducibility) |
+| `helm-version` | `string` | no | `v4.3.3` | Pinned Helm version to install via `azure/setup-helm` |
 | `oci-registry` | `string` | no | `""` | OCI registry URL (defaults to `oci://ghcr.io/<owner>/<repo>/charts`) |
+| `environment` | `string` | no | `""` | Optional GitHub Deployment Environment name for release protection rules |
 | `timeout-minutes` | `number` | no | `10` | Job timeout in minutes |
 
 ## Security

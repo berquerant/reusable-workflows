@@ -41,7 +41,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
         - 'actions/upload-artifact@v7.0.2'
-        - 'berquerant/k8s-object-diff@v0.6.0'
+        - 'berquerant/k8s-object-diff@v0.7.0'
     '.github/workflows/python-uv-ci.yml':
         - 'actions/checkout@v7.0.1'
         - 'astral-sh/setup-uv@v10.4.1'
@@ -109,9 +109,9 @@ dependencies:
         uses:
             - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
             - 'actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e'
-    'berquerant/k8s-object-diff@v0.6.0':
-        ref: 'v0.6.0'
-        commit: 'sha1-4cf82d66d3d1a9ae6e46440a7f38316c426fb02b'
+    'berquerant/k8s-object-diff@v0.7.0':
+        ref: 'v0.7.0'
+        commit: 'sha1-67b7f79d262da2e3b39399111b14a0b998ea2ef7'
         owner_id: 41062858
         repo_id: 907388775
     'docker/login-action@v4.8.0':

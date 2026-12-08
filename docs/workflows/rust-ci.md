@@ -27,7 +27,8 @@ jobs:
 | `lint-command` | `string` | no | `""` | Shell command for linting (skipped when empty) |
 | `test-command` | `string` | no | `make test` | Shell command for testing (skipped when empty) |
 | `build-command` | `string` | no | `""` | Shell command for building (skipped when empty) |
-| `run-audit` | `boolean` | no | `true` | Whether to run `cargo audit` (the `cargo-audit` binary is cached and refreshed only when this workflow's cache key is bumped) |
+| `run-audit` | `boolean` | no | `true` | Whether to run `cargo audit` |
+| `cargo-audit-version` | `string` | no | `0.23.0` | Pinned `cargo-audit` crate version to install (included in cache key `<os>-cargo-audit-<version>`) |
 | `timeout-minutes` | `number` | no | `20` | Job timeout in minutes |
 
 ## Security

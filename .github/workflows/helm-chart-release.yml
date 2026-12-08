@@ -6,11 +6,15 @@ on:
   workflow_call:
     inputs:
       helm-version:
-        description: Helm version to install via azure/setup-helm
+        description: Pinned Helm version to install via azure/setup-helm
         type: string
-        default: latest
+        default: v4.3.3
       oci-registry:
         description: OCI registry URL (defaults to oci://ghcr.io/<owner>/<repo>/charts)
+        type: string
+        default: ""
+      environment:
+        description: Optional GitHub Deployment Environment name for release protection rules
         type: string
         default: ""
       timeout-minutes:
@@ -22,6 +26,7 @@ jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: write # create GitHub releases and update gh-pages via chart-releaser
