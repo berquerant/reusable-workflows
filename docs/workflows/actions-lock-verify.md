@@ -18,7 +18,7 @@ jobs:
 | :--- | :--- | :---: | :--- | :--- |
 | `timeout-minutes` | `number` | no | `5` | Job timeout in minutes |
 | `working-directory` | `string` | no | `"."` | Working directory containing `.github/workflows/actions.lock` |
-| `extension-version` | `string` | no | `"v0.4.1"` | Pinned version tag of `github/gh-actions-lock` |
+| `extension-version` | `string` | no | `"v0.5.1"` | Pinned version tag of `github/gh-actions-lock` |
 
 ## Permissions
 

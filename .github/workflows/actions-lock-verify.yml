@@ -16,7 +16,7 @@ on:
       extension-version:
         description: Pinned version tag of github/gh-actions-lock
         type: string
-        default: v0.4.1
+        default: v0.5.1
 
 jobs:
   verify:

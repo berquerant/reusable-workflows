@@ -38,7 +38,17 @@ jobs:
           CHART_NAME: ${{ inputs.chart-name }}
           GENERATE_SCRIPT: ${{ inputs.generate-script }}
         run: |
-          values="$("$GENERATE_SCRIPT" ls "$CHART_NAME" | sed "s|^${PWD}/tests/${CHART_NAME}/values/||" | jq -R -s -c 'split("\n")|map(select(length > 0))')"
+          set -euo pipefail
+          if [[ -z "$CHART_NAME" || "$CHART_NAME" == */* || "$CHART_NAME" == *..* ]]; then
+            echo "Invalid chart-name: ${CHART_NAME}" >&2
+            exit 1
+          fi
+          prefix="${PWD}/tests/${CHART_NAME}/values/"
+          values="$("$GENERATE_SCRIPT" ls "$CHART_NAME" | jq -R -s -c --arg prefix "$prefix" 'split("\n") | map(select(length > 0) | ltrimstr($prefix))')"
+          if echo "$values" | jq -e 'any(.[]; startswith("/") or contains(".."))' > /dev/null; then
+            echo "Generated matrix values contain invalid path traversal or absolute path" >&2
+            exit 1
+          fi
           echo "values=${values}" >> "$GITHUB_OUTPUT"
 
   generate-manifests:
@@ -57,6 +67,11 @@ jobs:
           CHART_NAME: ${{ inputs.chart-name }}
           GENERATE_SCRIPT: ${{ inputs.generate-script }}
         run: |
+          set -euo pipefail
+          if [[ -z "$CHART_NAME" || "$CHART_NAME" == */* || "$CHART_NAME" == *..* ]]; then
+            echo "Invalid chart-name: ${CHART_NAME}" >&2
+            exit 1
+          fi
           "$GENERATE_SCRIPT" gen "$CHART_NAME" generated
           mv "tests/${CHART_NAME}/generated" .
       - name: Upload manifests
@@ -92,7 +107,13 @@ jobs:
       - name: Move golden
         env:
           CHART_NAME: ${{ inputs.chart-name }}
-        run: mv "tests/${CHART_NAME}/golden" .
+        run: |
+          set -euo pipefail
+          if [[ -z "$CHART_NAME" || "$CHART_NAME" == */* || "$CHART_NAME" == *..* ]]; then
+            echo "Invalid chart-name: ${CHART_NAME}" >&2
+            exit 1
+          fi
+          mv "tests/${CHART_NAME}/golden" .
       - name: Compare manifests
         id: objdiff
         uses: berquerant/k8s-object-diff@v0.7.0
