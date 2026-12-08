@@ -24,7 +24,7 @@ See [Composite Actions](actions/README.md) for `setup-go`, `setup-rust`, `shellc
 
 ## Security Notes for Callers
 
-- **Pin references**: Pin workflow references to a specific release tag (e.g. `@v0.10.3`) or full commit SHA.
+- **Pin references**: Pin workflow references to a specific release tag (e.g. `@v0.11.0`) or full commit SHA.
 - **Avoid `pull_request_target`**: Never call these workflows from `pull_request_target` or pass untrusted user inputs (such as `workflow_dispatch` inputs or PR titles/bodies) into `*-command` inputs.
 - **Restrict release triggers**: Only call `goreleaser-release.yml`, `goreleaser-mise-release.yml`, and `helm-chart-release.yml` from protected branch pushes (`main`) or release tag pushes (`v*`), and pass the `environment` input when enforcing GitHub Deployment Environment protection rules.
 - **Pin tool versions**: Default external tool versions (`goreleaser-version`, `helm-version`, `cargo-audit-version`) are pinned to concrete versions; avoid overriding them with floating tags such as `latest` in release workflows.

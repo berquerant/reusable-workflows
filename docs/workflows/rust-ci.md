@@ -9,7 +9,7 @@ jobs:
   ci:
     permissions:
       contents: read # checkout repository for Rust CI
-    uses: berquerant/reusable-workflows/.github/workflows/rust-ci.yml@v0.10.3
+    uses: berquerant/reusable-workflows/.github/workflows/rust-ci.yml@v0.11.0
     with:
       lint-command: make lint
       test-command: make test

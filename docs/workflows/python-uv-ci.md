@@ -9,7 +9,7 @@ jobs:
   ci:
     permissions:
       contents: read # checkout repository for Python uv CI
-    uses: berquerant/reusable-workflows/.github/workflows/python-uv-ci.yml@v0.10.3
+    uses: berquerant/reusable-workflows/.github/workflows/python-uv-ci.yml@v0.11.0
     with:
       python-version: "3.14"
       command: make ci
