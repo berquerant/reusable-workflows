@@ -9,7 +9,7 @@ jobs:
   snapshot:
     permissions:
       contents: read
-    uses: berquerant/reusable-workflows/.github/workflows/helm-chart-snapshot.yml@v0.11.0
+    uses: berquerant/reusable-workflows/.github/workflows/helm-chart-snapshot.yml@v0.11.2
     with:
       chart-name: fluent-sandbox
 ```

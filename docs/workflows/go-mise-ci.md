@@ -11,7 +11,7 @@ jobs:
   ci:
     permissions:
       contents: read # checkout repository for Go CI
-    uses: berquerant/reusable-workflows/.github/workflows/go-mise-ci.yml@v0.11.0
+    uses: berquerant/reusable-workflows/.github/workflows/go-mise-ci.yml@v0.11.2
     with:
       lint-command: mise run lint
       test-command: mise run test
