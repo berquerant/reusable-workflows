@@ -63,7 +63,12 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          remote_url="${OCI_REGISTRY:-oci://ghcr.io/${REPOSITORY}/charts}"
+          if [ ! -d .cr-release-packages ]; then
+            echo "No release packages directory found; skipping OCI push."
+            exit 0
+          fi
+          repo_lower="${REPOSITORY,,}"
+          remote_url="${OCI_REGISTRY:-oci://ghcr.io/${repo_lower}/charts}"
           while IFS= read -r package; do
             name="$(helm show chart "$package" | yq .name)"
             version="$(helm show chart "$package" | yq .version)"

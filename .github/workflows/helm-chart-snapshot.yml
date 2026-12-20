@@ -45,6 +45,10 @@ jobs:
           fi
           prefix="${PWD}/tests/${CHART_NAME}/values/"
           values="$("$GENERATE_SCRIPT" ls "$CHART_NAME" | jq -R -s -c --arg prefix "$prefix" 'split("\n") | map(select(length > 0) | ltrimstr($prefix))')"
+          if [ "$values" = "[]" ]; then
+            echo "No values files found for chart ${CHART_NAME}" >&2
+            exit 1
+          fi
           if echo "$values" | jq -e 'any(.[]; startswith("/") or contains(".."))' > /dev/null; then
             echo "Generated matrix values contain invalid path traversal or absolute path" >&2
             exit 1

@@ -39,6 +39,7 @@ jobs:
 ## Notes
 
 - `working-directory` applies to the `check` commands and `govulncheck`'s `chdir` only. `go-version-file` and `cache-dependency-path` are relative to the **repository root**, so set them explicitly (e.g. `sub/go.mod`, `sub/go.sum`) when the module is in a subdirectory (and `run-govulncheck` is `true`).
+- `jdx/mise-action` runs at the repository root, so `working-directory` does not apply to `mise.toml` discovery; keep the `mise` configuration at the repository root.
 
 ## Permissions
 

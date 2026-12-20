@@ -32,12 +32,12 @@ runs:
         fi
         if [ -n "$FILES" ]; then
           # shellcheck disable=SC2086
-          shellcheck "${args[@]}" $FILES
+          shellcheck "${args[@]}" -- $FILES
         else
           mapfile -t targets < <(git ls-files '*.sh')
           if [ "${#targets[@]}" -eq 0 ]; then
             echo "No tracked *.sh files found."
             exit 0
           fi
-          shellcheck "${args[@]}" "${targets[@]}"
+          shellcheck "${args[@]}" -- "${targets[@]}"
         fi

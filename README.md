@@ -6,7 +6,7 @@ See [docs/README.md](docs/README.md) for available workflows and usage.
 
 ## Local Development
 
-Install linters (`actionlint`, `ghalint`, `zizmor`) with [mise](https://mise.jdx.dev/) and run them:
+Install linters (`actionlint`, `ghalint`) with [mise](https://mise.jdx.dev/) and run them (`zizmor` runs in CI via `zizmorcore/zizmor-action`):
 
 ```bash
 mise install
@@ -15,7 +15,7 @@ mise run lint
 
 ## Smoke Tests
 
-[`smoke-test.yml`](.github/workflows/smoke-test.yml) runs on every push and pull request to `main`. It calls the Go, Rust, and Python CI workflows against minimal fixtures in [`tests/fixtures/`](tests/fixtures) to verify that they actually run. Helm, release, Emacs, and `go-mise-ci` workflows are not covered. See `AGENTS.md` for maintenance rules.
+[`smoke-test.yml`](.github/workflows/smoke-test.yml) runs on every push and pull request to `main`. It calls the Go, Rust, and Python CI workflows against minimal fixtures in [`tests/fixtures/`](tests/fixtures) and exercises the `actions/shellcheck` composite action to verify that they actually run. Helm, release, Emacs, and `go-mise-ci` workflows are not covered. See `AGENTS.md` for maintenance rules.
 
 ## Versioning of Examples
 
