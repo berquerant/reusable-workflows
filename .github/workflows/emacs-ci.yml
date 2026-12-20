@@ -95,7 +95,11 @@ jobs:
           if [ -n "$TEST_COMMAND" ]; then
             bash -euo pipefail -c "$TEST_COMMAND"
           elif compgen -G "tests/*.el" > /dev/null; then
-            emacs --batch --quick --directory . --load tests/*.el --eval "(ert-run-tests-batch-and-exit t)"
+            load_args=()
+            for f in tests/*.el; do
+              load_args+=(--load "$f")
+            done
+            emacs --batch --quick --directory . "${load_args[@]}" --eval "(ert-run-tests-batch-and-exit t)"
           fi
 
   summary:
