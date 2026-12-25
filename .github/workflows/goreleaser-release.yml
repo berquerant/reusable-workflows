@@ -53,6 +53,7 @@ jobs:
         with:
           go-version-file: ${{ inputs.go-version-file }}
           cache: false # disable cache for clean, reproducible release builds
+          check-latest: false # pin to go.mod version for reproducible release builds
       - name: Download Go modules
         run: go mod download
       - name: Pre-release checks

@@ -83,6 +83,7 @@ jobs:
     outputs:
       prs: ${{ steps.find-prs.outputs.prs }}
       has-prs: ${{ steps.find-prs.outputs.has-prs }}
+      generated-paths: ${{ steps.find-prs.outputs.generated-paths }}
     steps:
       - name: Find eligible PRs
         id: find-prs
@@ -131,8 +132,11 @@ jobs:
             printf '%s\n' "${out[@]}"
           }
 
-          mapfile -t source_paths < <(normalize_paths "$ALLOWED_SOURCE_PATHS" "allowed-source-paths")
-          mapfile -t gen_paths < <(normalize_paths "$GENERATED_PATHS" "generated-paths")
+          source_paths_raw="$(normalize_paths "$ALLOWED_SOURCE_PATHS" "allowed-source-paths")"
+          mapfile -t source_paths <<< "$source_paths_raw"
+          gen_paths_raw="$(normalize_paths "$GENERATED_PATHS" "generated-paths")"
+          mapfile -t gen_paths <<< "$gen_paths_raw"
+          gen_paths_json="$(printf '%s\n' "${gen_paths[@]}" | jq -R -s -c 'split("\n") | map(select(length > 0))')"
 
           actors_json="$(printf '%s\n' "$ALLOWED_ACTORS" | jq -R -s -c 'split("\n") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))')"
           if [ "$actors_json" = "[]" ]; then
@@ -173,14 +177,16 @@ jobs:
           fi
 
           eligible='[]'
+          candidates_lines="$(jq -c '.[]' <<< "$candidates_json")"
           while IFS= read -r pr; do
             [ -z "$pr" ] && continue
             number="$(printf '%s' "$pr" | jq -r '.number')"
-            mapfile -t files < <(gh api --paginate "repos/${REPOSITORY}/pulls/${number}/files?per_page=100" | jq -s -r 'add[]? | .filename, (.previous_filename // empty)')
-            if [ "${#files[@]}" -eq 0 ]; then
+            files_raw="$(gh api --paginate "repos/${REPOSITORY}/pulls/${number}/files?per_page=100" | jq -s -r 'add[]? | .filename, (.previous_filename // empty)')"
+            if [ -z "$files_raw" ]; then
               echo "Skipping PR #${number}: no changed files"
               continue
             fi
+            mapfile -t files <<< "$files_raw"
 
             has_source=false
             disallowed=""
@@ -206,9 +212,10 @@ jobs:
 
             echo "Eligible PR #${number}"
             eligible="$(jq -c --argjson pr "$pr" '. + [$pr]' <<< "$eligible")"
-          done < <(jq -c '.[]' <<< "$candidates_json")
+          done <<< "$candidates_lines"
 
           echo "prs=${eligible}" >> "$GITHUB_OUTPUT"
+          echo "generated-paths=${gen_paths_json}" >> "$GITHUB_OUTPUT"
           if [ "$eligible" = "[]" ]; then
             echo "has-prs=false" >> "$GITHUB_OUTPUT"
           else
@@ -260,26 +267,38 @@ jobs:
       - name: Extract generated patch
         id: extract-patch
         env:
-          GENERATED_PATHS: ${{ inputs.generated-paths }}
+          GENERATED_PATHS_JSON: ${{ needs.discover.outputs.generated-paths }}
           PR_NUMBER: ${{ matrix.pr.number }}
-          HEAD_REF: ${{ matrix.pr.head_ref }}
-          HEAD_SHA: ${{ matrix.pr.head_sha }}
         run: |
           set -euo pipefail
 
-          mapfile -t paths < <(printf '%s\n' "$GENERATED_PATHS" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's#^\./##' -e 's#/*$##' | grep -v '^$')
-          git add -A -- "${paths[@]}"
+          paths_raw="$(jq -r '.[]' <<< "$GENERATED_PATHS_JSON")"
+          if [ -z "$paths_raw" ]; then
+            echo "generated-paths output is empty" >&2
+            exit 1
+          fi
+          mapfile -t paths <<< "$paths_raw"
+
+          existing_paths=()
+          for p in "${paths[@]}"; do
+            if [ -e "$p" ] || [ -L "$p" ] || git ls-files --error-unmatch -- "$p" >/dev/null 2>&1; then
+              existing_paths+=("$p")
+            fi
+          done
+
+          if [ "${#existing_paths[@]}" -eq 0 ]; then
+            echo "No generated paths exist in worktree or index for PR #${PR_NUMBER}"
+            echo "has-diff=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          git add -A -- "${existing_paths[@]}"
 
           bundle_dir="${RUNNER_TEMP}/patch-bundle"
           mkdir -p "$bundle_dir"
-          git diff --cached --binary --no-renames -- "${paths[@]}" > "${bundle_dir}/patch.diff"
+          git diff --cached --binary --no-renames -- "${existing_paths[@]}" > "${bundle_dir}/patch.diff"
 
           if [ -s "${bundle_dir}/patch.diff" ]; then
-            jq -n -c \
-              --argjson number "$PR_NUMBER" \
-              --arg head_ref "$HEAD_REF" \
-              --arg head_sha "$HEAD_SHA" \
-              '{number: $number, head_ref: $head_ref, head_sha: $head_sha}' > "${bundle_dir}/meta.json"
             echo "Detected generated file diff for PR #${PR_NUMBER}"
             echo "has-diff=true" >> "$GITHUB_OUTPUT"
           else
@@ -317,9 +336,9 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          metas=("${RUNNER_TEMP}"/patches/generated-patch-pr-*/meta.json)
-          if [ "${#metas[@]}" -gt 0 ]; then
-            echo "Found ${#metas[@]} patch bundle(s) to commit"
+          patches=("${RUNNER_TEMP}"/patches/generated-patch-pr-*/patch.diff)
+          if [ "${#patches[@]}" -gt 0 ]; then
+            echo "Found ${#patches[@]} patch bundle(s) to commit"
             echo "has-patches=true" >> "$GITHUB_OUTPUT"
           else
             echo "No generated file updates to commit"
@@ -341,11 +360,12 @@ jobs:
       - name: Apply patches and push
         if: steps.check-patches.outputs.has-patches == 'true'
         env:
+          PRS_JSON: ${{ needs.discover.outputs.prs }}
+          GENERATED_PATHS_JSON: ${{ needs.discover.outputs.generated-paths }}
           APP_TOKEN: ${{ steps.app-token.outputs.token }}
           APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
           FALLBACK_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_SERVER_URL: ${{ github.server_url }}
-          GENERATED_PATHS: ${{ inputs.generated-paths }}
           COMMIT_MESSAGE: ${{ inputs.commit-message }}
           COMMIT_AUTHOR_NAME: ${{ inputs.commit-author-name }}
           COMMIT_AUTHOR_EMAIL: ${{ inputs.commit-author-email }}
@@ -380,7 +400,12 @@ jobs:
           git config user.name "$author_name"
           git config user.email "$author_email"
 
-          mapfile -t gen_paths < <(printf '%s\n' "$GENERATED_PATHS" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's#^\./##' -e 's#/*$##' | grep -v '^$')
+          gen_paths_raw="$(jq -r '.[]' <<< "$GENERATED_PATHS_JSON")"
+          if [ -z "$gen_paths_raw" ]; then
+            echo "generated-paths output is empty" >&2
+            exit 1
+          fi
+          mapfile -t gen_paths <<< "$gen_paths_raw"
 
           path_matches() {
             local file="$1"
@@ -400,37 +425,53 @@ jobs:
           export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader"
           export GIT_CONFIG_VALUE_0="$auth_header"
 
-          shopt -s nullglob
-          for meta in "${RUNNER_TEMP}"/patches/generated-patch-pr-*/meta.json; do
-            patch_dir="$(dirname "$meta")"
-            patch_file="${patch_dir}/patch.diff"
-            pr_number="$(jq -r '.number' "$meta")"
-            head_ref="$(jq -r '.head_ref' "$meta")"
-            head_sha="$(jq -r '.head_sha' "$meta")"
+          had_failure=false
+          prs_lines="$(jq -c '.[]' <<< "$PRS_JSON")"
+          while IFS= read -r pr; do
+            [ -z "$pr" ] && continue
+            pr_number="$(jq -r '.number' <<< "$pr")"
+            head_ref="$(jq -r '.head_ref' <<< "$pr")"
+            head_sha="$(jq -r '.head_sha' <<< "$pr")"
+            patch_file="${RUNNER_TEMP}/patches/generated-patch-pr-${pr_number}/patch.diff"
+
+            if [ ! -f "$patch_file" ]; then
+              continue
+            fi
 
             if [[ -z "$head_ref" || "$head_ref" == *..* || "$head_ref" == /* || ! "$head_sha" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "Invalid metadata for PR #${pr_number}; skipping" >&2
+              echo "Invalid metadata for PR #${pr_number}; aborting" >&2
               exit 1
             fi
 
-            if grep -qE '^(new file mode|new mode|mode change .* =>) 120000$' "$patch_file"; then
+            if grep -qE '^(rename|copy) (from|to) ' "$patch_file"; then
+              echo "Patch for PR #${pr_number} contains disallowed rename/copy header" >&2
+              exit 1
+            fi
+
+            if grep -qE '^(new file mode|new mode|mode change .* =>) 120000[[:space:]]*$' "$patch_file"; then
               echo "Patch for PR #${pr_number} contains disallowed symlink mode (120000)" >&2
               exit 1
             fi
 
-            mapfile -t touched < <(git apply --numstat "$patch_file" | cut -f3)
-            if [ "${#touched[@]}" -eq 0 ]; then
+            numstat_raw="$(git apply --numstat "$patch_file")"
+            touched_raw="$(printf '%s\n' "$numstat_raw" | cut -f3)"
+            if [ -z "$touched_raw" ]; then
               echo "Empty patch for PR #${pr_number}; skipping"
               continue
             fi
+            mapfile -t touched <<< "$touched_raw"
             for f in "${touched[@]}"; do
-              if [[ "$f" == \"* || "$f" == /* || "$f" == *..* || "$f" == .github || "$f" == .github/* ]] || ! path_matches "$f" "${gen_paths[@]}"; then
+              if [[ "$f" == \"* || "$f" == /* || "$f" == *..* || "$f" == .git || "$f" == .git/* || "$f" == .github || "$f" == .github/* ]] || ! path_matches "$f" "${gen_paths[@]}"; then
                 echo "Patch for PR #${pr_number} contains disallowed path: ${f}" >&2
                 exit 1
               fi
             done
 
-            git fetch --depth=1 origin "refs/heads/${head_ref}"
+            if ! git fetch --depth=1 origin "refs/heads/${head_ref}"; then
+              echo "Failed to fetch PR #${pr_number} (${head_ref}); continuing with remaining PRs" >&2
+              had_failure=true
+              continue
+            fi
             fetched_sha="$(git rev-parse FETCH_HEAD)"
             if [ "$fetched_sha" != "$head_sha" ]; then
               echo "PR #${pr_number} (${head_ref}) moved from ${head_sha} to ${fetched_sha}; skipping to avoid conflict"
@@ -438,7 +479,13 @@ jobs:
             fi
 
             git checkout --detach FETCH_HEAD
-            git apply --index "$patch_file"
+            if ! git apply --index "$patch_file"; then
+              echo "Failed to apply patch for PR #${pr_number} (${head_ref}); continuing with remaining PRs" >&2
+              had_failure=true
+              git reset --hard
+              git clean -fd
+              continue
+            fi
             if git diff --cached --quiet; then
               echo "No staged changes after applying patch for PR #${pr_number}; skipping"
               git reset --hard
@@ -446,13 +493,42 @@ jobs:
               continue
             fi
 
+            # Re-verify actual staged index entries (mode and exact path) before committing
+            staged_raw="${RUNNER_TEMP}/staged-raw.bin"
+            git diff --cached --raw -z --no-renames > "$staged_raw"
+            while IFS= read -r -d '' meta_rec && IFS= read -r -d '' staged_path; do
+              read -r old_mode new_mode _old_oid _new_oid _status <<< "${meta_rec#:}"
+              if [ "$old_mode" = "120000" ] || [ "$new_mode" = "120000" ]; then
+                echo "Staged change for PR #${pr_number} contains disallowed symlink mode (${old_mode} -> ${new_mode}): ${staged_path}" >&2
+                git reset --hard
+                git clean -fd
+                exit 1
+              fi
+              if [[ -z "$staged_path" || "$staged_path" == /* || "$staged_path" == *..* || "$staged_path" == .git || "$staged_path" == .git/* || "$staged_path" == .github || "$staged_path" == .github/* ]] || ! path_matches "$staged_path" "${gen_paths[@]}"; then
+                echo "Staged change for PR #${pr_number} contains disallowed path: ${staged_path}" >&2
+                git reset --hard
+                git clean -fd
+                exit 1
+              fi
+            done < "$staged_raw"
+            rm -f "$staged_raw"
+
             git commit -m "$COMMIT_MESSAGE"
-            git push origin "HEAD:refs/heads/${head_ref}"
-            echo "Pushed generated file update to PR #${pr_number} (${head_ref})"
+            if ! git push origin "HEAD:refs/heads/${head_ref}"; then
+              echo "Failed to push update for PR #${pr_number} (${head_ref}); continuing with remaining PRs" >&2
+              had_failure=true
+            else
+              echo "Pushed generated file update to PR #${pr_number} (${head_ref})"
+            fi
 
             git reset --hard
             git clean -fd
-          done
+          done <<< "$prs_lines"
+
+          if [ "$had_failure" = "true" ]; then
+            echo "One or more PR updates failed" >&2
+            exit 1
+          fi
 
   summary:
     name: Sync Generated PR

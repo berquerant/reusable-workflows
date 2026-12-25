@@ -15,7 +15,7 @@ mise run lint
 
 ## Smoke Tests
 
-[`smoke-test.yml`](.github/workflows/smoke-test.yml) runs on every push and pull request to `main`. It calls the Go, Rust, and Python CI workflows against minimal fixtures in [`tests/fixtures/`](tests/fixtures) and exercises the `actions/shellcheck` composite action to verify that they actually run. Helm, release, Emacs, and `go-mise-ci` workflows are not covered. See `AGENTS.md` for maintenance rules.
+[`smoke-test.yml`](.github/workflows/smoke-test.yml) runs on every push and pull request to `main`. It calls the Go, Rust, and Python CI workflows against minimal fixtures in [`tests/fixtures/`](tests/fixtures) and exercises the composite actions (`actions/shellcheck`, `actions/setup-go`, `actions/setup-rust`, `actions/setup-buildx`) to verify that they actually run. `helm-chart-*`, release workflows, `sync-generated-pr`, `emacs-ci`, `go-mise-ci`, and `rust-mise-ci` are not covered (`actions-lock-verify` is exercised in [`ci.yml`](.github/workflows/ci.yml)). See `AGENTS.md` for maintenance rules.
 
 ## Versioning of Examples
 

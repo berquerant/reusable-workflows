@@ -34,10 +34,11 @@ runs:
           # shellcheck disable=SC2086
           shellcheck "${args[@]}" -- $FILES
         else
-          mapfile -t targets < <(git ls-files '*.sh')
-          if [ "${#targets[@]}" -eq 0 ]; then
+          targets_raw="$(git ls-files '*.sh')"
+          if [ -z "$targets_raw" ]; then
             echo "No tracked *.sh files found."
             exit 0
           fi
+          mapfile -t targets <<< "$targets_raw"
           shellcheck "${args[@]}" -- "${targets[@]}"
         fi

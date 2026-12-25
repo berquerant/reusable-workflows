@@ -73,3 +73,57 @@ jobs:
           persist-credentials: false
       - name: Run ShellCheck action
         uses: ./actions/shellcheck # zizmor: ignore[self-repository]
+
+  setup-go-action:
+    name: Setup Go action
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # checkout repository for Setup Go composite action smoke test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run Setup Go action
+        uses: ./actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          working-directory: tests/fixtures/go
+          go-version-file: tests/fixtures/go/go.mod
+          cache-dependency-path: tests/fixtures/go/go.mod # fixture has no go.sum
+      - name: Verify Go
+        run: go version
+
+  setup-rust-action:
+    name: Setup Rust action
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # checkout repository for Setup Rust composite action smoke test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run Setup Rust action
+        uses: ./actions/setup-rust # zizmor: ignore[self-repository]
+        with:
+          workspaces: tests/fixtures/rust
+      - name: Verify Rust
+        run: rustc --version
+
+  setup-buildx-action:
+    name: Setup Buildx action
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # checkout repository for Setup Buildx composite action smoke test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run Setup Buildx action
+        uses: ./actions/setup-buildx # zizmor: ignore[self-repository]
+      - name: Verify Buildx
+        run: docker buildx version
