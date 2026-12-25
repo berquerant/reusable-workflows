@@ -31,12 +31,12 @@
 ## Tool Version Policy
 
 - Default external tool versions (`helm-version`, `goreleaser-version`, `cargo-audit-version`) are pinned to concrete release versions for supply-chain safety and reproducibility. Callers may still override these inputs explicitly when needed.
-- `rust-ci.yml` caches `cargo-audit` under the key `<os>-cargo-audit-<cargo-audit-version>`, so bumping `cargo-audit-version` automatically refreshes the cached binary.
+- `rust-ci.yml` and `rust-mise-ci.yml` cache `cargo-audit` under the key `<os>-cargo-audit-<cargo-audit-version>`, so bumping `cargo-audit-version` automatically refreshes the cached binary.
 - Document pinned default versions in each workflow's doc page.
 
 ## Smoke Tests
 
 - `.github/workflows/smoke-test.yml` calls the reusable workflows against minimal fixtures under `tests/fixtures/` to catch runtime errors (input wiring, matrix generation, summary logic) that linters cannot.
 - When adding or changing a CI-type reusable workflow, add or update the matching job in `smoke-test.yml` and, if needed, a fixture. Fixtures must be self-contained (commit lockfiles such as `Cargo.lock` and `uv.lock`).
-- Not covered: `helm-chart-*` (need a `kind` cluster), release workflows (side effects), `emacs-ci` (no `working-directory` input; it expects files at the repository root), and `go-mise-ci`.
+- Not covered: `helm-chart-*` (need a `kind` cluster), release workflows (side effects), `emacs-ci` (no `working-directory` input; it expects files at the repository root), `go-mise-ci`, and `rust-mise-ci`.
 - After adding or removing a workflow file, run `gh actions-lock` and commit `.github/workflows/actions.lock`; otherwise `actions-lock-verify` fails.
