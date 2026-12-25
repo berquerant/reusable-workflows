@@ -1,0 +1,124 @@
+# `sync-generated-pr.yml`
+
+Scans eligible open bot PRs (or a single specified PR), regenerates derived files (such as `NOTICE` or Helm golden snapshots) in an isolated read-only job, and commits updates back to each PR branch in a separate write-only job.
+
+## Usage
+
+### Go (`make NOTICE`)
+
+```yaml
+name: Sync NOTICE
+
+permissions: {}
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      pr-number:
+        description: Optional PR number to sync
+        type: string
+        default: ""
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    permissions:
+      contents: write # fallback push permission when GitHub App is not configured
+      pull-requests: read # discover open bot PRs and inspect changed files
+    uses: berquerant/reusable-workflows/.github/workflows/sync-generated-pr.yml@v0.11.2
+    with:
+      setup: go
+      generate-command: make NOTICE
+      allowed-source-paths: |
+        go.mod
+        go.sum
+      generated-paths: |
+        NOTICE
+      pr-number: ${{ inputs.pr-number }}
+      app-client-id: ${{ vars.SYNC_APP_CLIENT_ID }}
+    secrets:
+      app-private-key: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
+```
+
+### Go with mise (`mise run notice`)
+
+```yaml
+    with:
+      setup: mise
+      generate-command: mise run notice
+      allowed-source-paths: |
+        go.mod
+        go.sum
+      generated-paths: |
+        NOTICE
+```
+
+### Helm golden snapshots (`make golden`)
+
+```yaml
+    with:
+      setup: helm
+      generate-command: make golden
+      allowed-source-paths: |
+        charts/fluent-sandbox/values.yaml
+      generated-paths: |
+        tests/fluent-sandbox/golden
+```
+
+## Inputs
+
+| Input | Type | Required | Default | Description |
+| :--- | :--- | :---: | :--- | :--- |
+| `setup` | `string` | no | `none` | Toolchain to set up before running `generate-command` (`none`, `go`, `mise`, `helm`) |
+| `generate-command` | `string` | yes | — | Shell command that regenerates derived files |
+| `allowed-source-paths` | `string` | yes | — | Newline-separated file paths or directory prefixes allowed as source changes in eligible PRs |
+| `generated-paths` | `string` | yes | — | Newline-separated file paths or directory prefixes allowed to be committed |
+| `allowed-actors` | `string` | no | `renovate[bot]`<br>`dependabot[bot]` | Newline-separated PR author logins eligible for automatic syncing |
+| `pr-number` | `string` | no | `""` | Optional single PR number to inspect instead of scanning all open PRs |
+| `working-directory` | `string` | no | `.` | Working directory for `generate-command` (and `go mod download` when `setup` is `go`) |
+| `go-version-file` | `string` | no | `go.mod` | Path to `go.mod` relative to repository root (when `setup` is `go`) |
+| `cache-dependency-path` | `string` | no | `go.sum` | Path to `go.sum` relative to repository root (when `setup` is `go`) |
+| `helm-version` | `string` | no | `v4.3.3` | Pinned Helm version to install via `azure/setup-helm` (when `setup` is `helm`) |
+| `commit-message` | `string` | no | `chore: update generated files` | Commit message for generated file updates |
+| `commit-author-name` | `string` | no | `""` | Optional git author/committer name override |
+| `commit-author-email` | `string` | no | `""` | Optional git author/committer email override |
+| `app-client-id` | `string` | no | `""` | Optional GitHub App Client ID for minting a short-lived installation token |
+| `timeout-minutes` | `number` | no | `10` | Job timeout in minutes |
+
+## Secrets
+
+| Secret | Required | Description |
+| :--- | :---: | :--- |
+| `app-private-key` | no | Optional GitHub App private key paired with `app-client-id` |
+
+## Security
+
+- **Trigger from trusted events only**: Call this workflow only from `schedule` and `workflow_dispatch` on the default branch. Never call it from `pull_request_target`.
+- **Privilege separation**: `generate` runs with `contents: read` only and has no access to write tokens or `app-private-key`. `commit` never executes repository scripts or build tools; it only validates and applies patches under `generated-paths`.
+- **Strict path allowlisting**: PRs touching any file outside `allowed-source-paths` and `generated-paths` (or touching `.github/`) are skipped. `commit` re-validates every file in the patch before applying and verifies the PR branch HEAD still matches the discovered SHA.
+- **GitHub App token (recommended)**: Provide `app-client-id` and `app-private-key` so pushes re-trigger `pull_request` CI checks. The installation token is minted inside `commit` with `permission-contents: write` scoped to the current repository and automatically revoked in the post-step. When omitted, the workflow falls back to `GITHUB_TOKEN`, which pushes commits without triggering CI workflows.
+
+## Renovate Configuration (`gitIgnoredAuthors`)
+
+Renovate treats PR branches with external commits as manually modified and stops rebasing them unless the commit author email is listed in `gitIgnoredAuthors`. Add the GitHub App bot email (or `41898282+github-actions[bot]@users.noreply.github.com` when using `GITHUB_TOKEN`) to your shared Renovate config:
+
+```json
+{
+  "gitIgnoredAuthors": [
+    "<bot-user-id>+<app-slug>[bot]@users.noreply.github.com"
+  ]
+}
+```
+
+## Permissions
+
+Requires `pull-requests: read` and `contents: write` on the caller job (even when `app-client-id` and `app-private-key` are configured, because the `commit` job declares `contents: write` for `GITHUB_TOKEN` fallback compatibility).
+
+## Required Status Checks
+
+This workflow includes a `summary` job named `Sync Generated PR` that aggregates `discover`, `generate`, and `commit`.

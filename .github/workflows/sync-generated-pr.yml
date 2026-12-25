@@ -1,0 +1,483 @@
+name: sync-generated-pr
+
+permissions: {}
+
+on:
+  workflow_call:
+    inputs:
+      setup:
+        description: Toolchain to set up before running generate-command (none, go, mise, helm)
+        type: string
+        default: none
+      generate-command:
+        description: Shell command that regenerates derived files (e.g. make NOTICE, make golden)
+        type: string
+        required: true
+      allowed-source-paths:
+        description: Newline-separated file paths or directory prefixes allowed as source changes in eligible PRs
+        type: string
+        required: true
+      generated-paths:
+        description: Newline-separated file paths or directory prefixes allowed to be committed
+        type: string
+        required: true
+      allowed-actors:
+        description: Newline-separated PR author logins eligible for automatic syncing
+        type: string
+        default: |
+          renovate[bot]
+          dependabot[bot]
+      pr-number:
+        description: Optional single PR number to inspect instead of scanning all open PRs
+        type: string
+        default: ""
+      working-directory:
+        description: Working directory for generate-command (and go mod download when setup is go)
+        type: string
+        default: "."
+      go-version-file:
+        description: Path to go.mod relative to repository root (used when setup is go)
+        type: string
+        default: go.mod
+      cache-dependency-path:
+        description: Path to go.sum relative to repository root (used when setup is go)
+        type: string
+        default: go.sum
+      helm-version:
+        description: Pinned Helm version to install via azure/setup-helm (used when setup is helm)
+        type: string
+        default: v4.3.3
+      commit-message:
+        description: Commit message for generated file updates
+        type: string
+        default: "chore: update generated files"
+      commit-author-name:
+        description: Optional git author/committer name override
+        type: string
+        default: ""
+      commit-author-email:
+        description: Optional git author/committer email override
+        type: string
+        default: ""
+      app-client-id:
+        description: Optional GitHub App Client ID for minting a short-lived installation token
+        type: string
+        default: ""
+      timeout-minutes:
+        description: Job timeout in minutes
+        type: number
+        default: 10
+    secrets:
+      app-private-key:
+        description: Optional GitHub App private key paired with app-client-id
+        required: false
+
+jobs:
+  discover:
+    name: Discover eligible PRs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # read repository metadata
+      pull-requests: read # list open PRs and inspect changed files
+    outputs:
+      prs: ${{ steps.find-prs.outputs.prs }}
+      has-prs: ${{ steps.find-prs.outputs.has-prs }}
+    steps:
+      - name: Find eligible PRs
+        id: find-prs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          SETUP: ${{ inputs.setup }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          ALLOWED_ACTORS: ${{ inputs.allowed-actors }}
+          ALLOWED_SOURCE_PATHS: ${{ inputs.allowed-source-paths }}
+          GENERATED_PATHS: ${{ inputs.generated-paths }}
+        run: |
+          set -euo pipefail
+
+          case "$SETUP" in
+            none|go|mise|helm) ;;
+            *)
+              echo "Invalid setup: ${SETUP} (expected one of: none, go, mise, helm)" >&2
+              exit 1
+              ;;
+          esac
+
+          if [ -n "$PR_NUMBER" ] && ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "Invalid pr-number: ${PR_NUMBER}" >&2
+            exit 1
+          fi
+
+          normalize_paths() {
+            local raw="$1"
+            local label="$2"
+            local line cleaned
+            local -a out=()
+            while IFS= read -r line; do
+              cleaned="$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's#^\./##' -e 's#/*$##')"
+              [ -z "$cleaned" ] && continue
+              if [[ "$cleaned" == "." || "$cleaned" == /* || "$cleaned" == *..* || "$cleaned" == .github || "$cleaned" == .github/* ]]; then
+                echo "Disallowed path in ${label}: ${cleaned}" >&2
+                exit 1
+              fi
+              out+=("$cleaned")
+            done <<< "$raw"
+            if [ "${#out[@]}" -eq 0 ]; then
+              echo "${label} must contain at least one path" >&2
+              exit 1
+            fi
+            printf '%s\n' "${out[@]}"
+          }
+
+          mapfile -t source_paths < <(normalize_paths "$ALLOWED_SOURCE_PATHS" "allowed-source-paths")
+          mapfile -t gen_paths < <(normalize_paths "$GENERATED_PATHS" "generated-paths")
+
+          actors_json="$(printf '%s\n' "$ALLOWED_ACTORS" | jq -R -s -c 'split("\n") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))')"
+          if [ "$actors_json" = "[]" ]; then
+            echo "allowed-actors must contain at least one login" >&2
+            exit 1
+          fi
+
+          path_matches() {
+            local file="$1"
+            shift
+            local p
+            for p in "$@"; do
+              if [ "$file" = "$p" ] || [[ "$file" == "${p}/"* ]]; then
+                return 0
+              fi
+            done
+            return 1
+          }
+
+          if [ -n "$PR_NUMBER" ]; then
+            pr_json="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}")"
+            candidates_json="$(printf '%s' "$pr_json" | jq -c \
+              --arg repo "$REPOSITORY" \
+              --argjson actors "$actors_json" \
+              '[select(.state == "open" and .draft == false and .head.repo.full_name == $repo and (.user.login as $u | $actors | index($u) != null)) | {number, head_ref: .head.ref, head_sha: .head.sha}]')"
+            if [ "$candidates_json" = "[]" ]; then
+              pr_state="$(printf '%s' "$pr_json" | jq -r '.state')"
+              pr_draft="$(printf '%s' "$pr_json" | jq -r '.draft')"
+              pr_head_repo="$(printf '%s' "$pr_json" | jq -r '.head.repo.full_name // ""')"
+              pr_actor="$(printf '%s' "$pr_json" | jq -r '.user.login // ""')"
+              echo "Skipping PR #${PR_NUMBER}: not eligible (state=${pr_state}, draft=${pr_draft}, head_repo=${pr_head_repo}, author=${pr_actor})"
+            fi
+          else
+            candidates_json="$(gh api --paginate "repos/${REPOSITORY}/pulls?state=open&per_page=100" | jq -s -c \
+              --arg repo "$REPOSITORY" \
+              --argjson actors "$actors_json" \
+              '[add[]? | select(.draft == false and .head.repo.full_name == $repo and (.user.login as $u | $actors | index($u) != null)) | {number, head_ref: .head.ref, head_sha: .head.sha}]')"
+          fi
+
+          eligible='[]'
+          while IFS= read -r pr; do
+            [ -z "$pr" ] && continue
+            number="$(printf '%s' "$pr" | jq -r '.number')"
+            mapfile -t files < <(gh api --paginate "repos/${REPOSITORY}/pulls/${number}/files?per_page=100" | jq -s -r 'add[]? | .filename, (.previous_filename // empty)')
+            if [ "${#files[@]}" -eq 0 ]; then
+              echo "Skipping PR #${number}: no changed files"
+              continue
+            fi
+
+            has_source=false
+            disallowed=""
+            for f in "${files[@]}"; do
+              if path_matches "$f" "${source_paths[@]}"; then
+                has_source=true
+              elif path_matches "$f" "${gen_paths[@]}"; then
+                :
+              else
+                disallowed="$f"
+                break
+              fi
+            done
+
+            if [ -n "$disallowed" ]; then
+              echo "Skipping PR #${number}: touches non-allowlisted file (${disallowed})"
+              continue
+            fi
+            if [ "$has_source" != "true" ]; then
+              echo "Skipping PR #${number}: does not modify any allowed-source-paths"
+              continue
+            fi
+
+            echo "Eligible PR #${number}"
+            eligible="$(jq -c --argjson pr "$pr" '. + [$pr]' <<< "$eligible")"
+          done < <(jq -c '.[]' <<< "$candidates_json")
+
+          echo "prs=${eligible}" >> "$GITHUB_OUTPUT"
+          if [ "$eligible" = "[]" ]; then
+            echo "has-prs=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "has-prs=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  generate:
+    name: Generate (PR #${{ matrix.pr.number }})
+    needs: discover
+    if: needs.discover.outputs.has-prs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read # checkout PR commit and regenerate derived files without write credentials
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJson(needs.discover.outputs.prs) }}
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ matrix.pr.head_sha }} # pin to discovered SHA to avoid TOCTOU
+          persist-credentials: false
+      - name: Set up Go
+        if: inputs.setup == 'go'
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache-dependency-path: ${{ inputs.cache-dependency-path }}
+          check-latest: true # use the latest patch release matching go.mod
+      - name: Download Go modules
+        if: inputs.setup == 'go'
+        working-directory: ${{ inputs.working-directory }}
+        run: go mod download
+      - name: Set up mise
+        if: inputs.setup == 'mise'
+        uses: jdx/mise-action@v5.6.2
+      - name: Set up Helm
+        if: inputs.setup == 'helm'
+        uses: azure/setup-helm@v5.1.0
+        with:
+          version: ${{ inputs.helm-version }}
+      - name: Run generate command
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          GENERATE_COMMAND: ${{ inputs.generate-command }}
+        run: bash -euo pipefail -c "$GENERATE_COMMAND"
+      - name: Extract generated patch
+        id: extract-patch
+        env:
+          GENERATED_PATHS: ${{ inputs.generated-paths }}
+          PR_NUMBER: ${{ matrix.pr.number }}
+          HEAD_REF: ${{ matrix.pr.head_ref }}
+          HEAD_SHA: ${{ matrix.pr.head_sha }}
+        run: |
+          set -euo pipefail
+
+          mapfile -t paths < <(printf '%s\n' "$GENERATED_PATHS" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's#^\./##' -e 's#/*$##' | grep -v '^$')
+          git add -A -- "${paths[@]}"
+
+          bundle_dir="${RUNNER_TEMP}/patch-bundle"
+          mkdir -p "$bundle_dir"
+          git diff --cached --binary --no-renames -- "${paths[@]}" > "${bundle_dir}/patch.diff"
+
+          if [ -s "${bundle_dir}/patch.diff" ]; then
+            jq -n -c \
+              --argjson number "$PR_NUMBER" \
+              --arg head_ref "$HEAD_REF" \
+              --arg head_sha "$HEAD_SHA" \
+              '{number: $number, head_ref: $head_ref, head_sha: $head_sha}' > "${bundle_dir}/meta.json"
+            echo "Detected generated file diff for PR #${PR_NUMBER}"
+            echo "has-diff=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No generated file diff for PR #${PR_NUMBER}"
+            echo "has-diff=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload generated patch
+        if: steps.extract-patch.outputs.has-diff == 'true'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: generated-patch-pr-${{ matrix.pr.number }}
+          path: ${{ runner.temp }}/patch-bundle
+          retention-days: 1
+          if-no-files-found: error
+
+  commit:
+    name: Commit generated updates
+    needs:
+      - discover
+      - generate
+    if: always() && needs.discover.outputs.has-prs == 'true' && (needs.generate.result == 'success' || needs.generate.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # push generated file commits to eligible PR branches (fallback when GitHub App is not configured)
+    steps:
+      - name: Download generated patches
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: generated-patch-pr-*
+          path: ${{ runner.temp }}/patches
+          merge-multiple: false
+      - name: Check for patches
+        id: check-patches
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          metas=("${RUNNER_TEMP}"/patches/generated-patch-pr-*/meta.json)
+          if [ "${#metas[@]}" -gt 0 ]; then
+            echo "Found ${#metas[@]} patch bundle(s) to commit"
+            echo "has-patches=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No generated file updates to commit"
+            echo "has-patches=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Create GitHub App token
+        id: app-token
+        if: steps.check-patches.outputs.has-patches == 'true' && inputs.app-client-id != ''
+        uses: actions/create-github-app-token@v3.5.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          permission-contents: write # minimal write scope on current repository only; auto-revoked in post-step
+      - name: Checkout repository
+        if: steps.check-patches.outputs.has-patches == 'true'
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Apply patches and push
+        if: steps.check-patches.outputs.has-patches == 'true'
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          FALLBACK_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GENERATED_PATHS: ${{ inputs.generated-paths }}
+          COMMIT_MESSAGE: ${{ inputs.commit-message }}
+          COMMIT_AUTHOR_NAME: ${{ inputs.commit-author-name }}
+          COMMIT_AUTHOR_EMAIL: ${{ inputs.commit-author-email }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "$APP_TOKEN" ]; then
+            push_token="$APP_TOKEN"
+            echo "Using GitHub App installation token (app=${APP_SLUG})"
+          else
+            push_token="$FALLBACK_TOKEN"
+            echo "Using GITHUB_TOKEN fallback (pushed commits will not trigger CI workflows)"
+          fi
+          if [ -z "$push_token" ]; then
+            echo "No push token available" >&2
+            exit 1
+          fi
+
+          author_name="$COMMIT_AUTHOR_NAME"
+          author_email="$COMMIT_AUTHOR_EMAIL"
+          if [ -z "$author_name" ] || [ -z "$author_email" ]; then
+            if [ -n "$APP_SLUG" ]; then
+              bot_id="$(GH_TOKEN="$push_token" gh api "users/${APP_SLUG}%5Bbot%5D" --jq '.id')"
+              author_name="${author_name:-${APP_SLUG}[bot]}"
+              author_email="${author_email:-${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com}"
+            else
+              author_name="${author_name:-github-actions[bot]}"
+              author_email="${author_email:-41898282+github-actions[bot]@users.noreply.github.com}"
+            fi
+          fi
+
+          git config user.name "$author_name"
+          git config user.email "$author_email"
+
+          mapfile -t gen_paths < <(printf '%s\n' "$GENERATED_PATHS" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's#^\./##' -e 's#/*$##' | grep -v '^$')
+
+          path_matches() {
+            local file="$1"
+            shift
+            local p
+            for p in "$@"; do
+              if [ "$file" = "$p" ] || [[ "$file" == "${p}/"* ]]; then
+                return 0
+              fi
+            done
+            return 1
+          }
+
+          auth_b64="$(printf 'x-access-token:%s' "$push_token" | base64 | tr -d '\n')"
+          auth_header="AUTHORIZATION: basic ${auth_b64}"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader"
+          export GIT_CONFIG_VALUE_0="$auth_header"
+
+          shopt -s nullglob
+          for meta in "${RUNNER_TEMP}"/patches/generated-patch-pr-*/meta.json; do
+            patch_dir="$(dirname "$meta")"
+            patch_file="${patch_dir}/patch.diff"
+            pr_number="$(jq -r '.number' "$meta")"
+            head_ref="$(jq -r '.head_ref' "$meta")"
+            head_sha="$(jq -r '.head_sha' "$meta")"
+
+            if [[ -z "$head_ref" || "$head_ref" == *..* || "$head_ref" == /* || ! "$head_sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "Invalid metadata for PR #${pr_number}; skipping" >&2
+              exit 1
+            fi
+
+            if grep -qE '^(new file mode|new mode|mode change .* =>) 120000$' "$patch_file"; then
+              echo "Patch for PR #${pr_number} contains disallowed symlink mode (120000)" >&2
+              exit 1
+            fi
+
+            mapfile -t touched < <(git apply --numstat "$patch_file" | cut -f3)
+            if [ "${#touched[@]}" -eq 0 ]; then
+              echo "Empty patch for PR #${pr_number}; skipping"
+              continue
+            fi
+            for f in "${touched[@]}"; do
+              if [[ "$f" == \"* || "$f" == /* || "$f" == *..* || "$f" == .github || "$f" == .github/* ]] || ! path_matches "$f" "${gen_paths[@]}"; then
+                echo "Patch for PR #${pr_number} contains disallowed path: ${f}" >&2
+                exit 1
+              fi
+            done
+
+            git fetch --depth=1 origin "refs/heads/${head_ref}"
+            fetched_sha="$(git rev-parse FETCH_HEAD)"
+            if [ "$fetched_sha" != "$head_sha" ]; then
+              echo "PR #${pr_number} (${head_ref}) moved from ${head_sha} to ${fetched_sha}; skipping to avoid conflict"
+              continue
+            fi
+
+            git checkout --detach FETCH_HEAD
+            git apply --index "$patch_file"
+            if git diff --cached --quiet; then
+              echo "No staged changes after applying patch for PR #${pr_number}; skipping"
+              git reset --hard
+              git clean -fd
+              continue
+            fi
+
+            git commit -m "$COMMIT_MESSAGE"
+            git push origin "HEAD:refs/heads/${head_ref}"
+            echo "Pushed generated file update to PR #${pr_number} (${head_ref})"
+
+            git reset --hard
+            git clean -fd
+          done
+
+  summary:
+    name: Sync Generated PR
+    needs:
+      - discover
+      - generate
+      - commit
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {} # only evaluates upstream job results; no token permissions needed
+    steps:
+      - name: Check results
+        env:
+          DISCOVER_RESULT: ${{ needs.discover.result }}
+          GENERATE_RESULT: ${{ needs.generate.result }}
+          COMMIT_RESULT: ${{ needs.commit.result }}
+        run: |
+          if [ "$DISCOVER_RESULT" != "success" ]; then
+            echo "Sync Generated PR failed in discover ($DISCOVER_RESULT)" >&2
+            exit 1
+          fi
+          for result in "$GENERATE_RESULT" "$COMMIT_RESULT"; do
+            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
+              echo "Sync Generated PR failed (generate=$GENERATE_RESULT, commit=$COMMIT_RESULT)" >&2
+              exit 1
+            fi
+          done

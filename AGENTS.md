@@ -38,5 +38,5 @@
 
 - `.github/workflows/smoke-test.yml` calls the reusable workflows against minimal fixtures under `tests/fixtures/` to catch runtime errors (input wiring, matrix generation, summary logic) that linters cannot.
 - When adding or changing a CI-type reusable workflow, add or update the matching job in `smoke-test.yml` and, if needed, a fixture. Fixtures must be self-contained (commit lockfiles such as `Cargo.lock` and `uv.lock`).
-- Not covered: `helm-chart-*` (need a `kind` cluster), release workflows (side effects), `emacs-ci` (no `working-directory` input; it expects files at the repository root), `go-mise-ci`, and `rust-mise-ci`.
+- Not covered: `helm-chart-*` (need a `kind` cluster), release workflows and `sync-generated-pr` (side effects), `emacs-ci` (no `working-directory` input; it expects files at the repository root), `go-mise-ci`, and `rust-mise-ci`.
 - After adding or removing a workflow file, run `gh actions-lock` and commit `.github/workflows/actions.lock`; otherwise `actions-lock-verify` fails.

@@ -20,6 +20,7 @@ jobs:
 | :--- | :--- | :---: | :--- | :--- |
 | `chart-name` | `string` | yes | — | Chart name under `tests/` (e.g. `fluent-sandbox`) |
 | `generate-script` | `string` | no | `./tests/generate.sh` | Path to the manifest generation script |
+| `helm-version` | `string` | no | `v4.3.3` | Pinned Helm version to install via `azure/setup-helm` |
 | `timeout-minutes` | `number` | no | `5` | Job timeout in minutes |
 
 ## Repository Layout
