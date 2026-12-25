@@ -4,6 +4,9 @@ Scans eligible open bot PRs (or a single specified PR), regenerates derived file
 
 ## Usage
 
+> [!NOTE]
+> `sync-generated-pr.yml` is pending its first tagged release. Until the next release tag is published, pin callers to a specific commit SHA on `main`.
+
 ### Go (`make NOTICE`)
 
 ```yaml
@@ -30,7 +33,7 @@ jobs:
     permissions:
       contents: write # fallback push permission when GitHub App is not configured
       pull-requests: read # discover open bot PRs and inspect changed files
-    uses: berquerant/reusable-workflows/.github/workflows/sync-generated-pr.yml@v0.11.2
+    uses: berquerant/reusable-workflows/.github/workflows/sync-generated-pr.yml@v0.12.0
     with:
       setup: go
       generate-command: make NOTICE
@@ -99,9 +102,14 @@ jobs:
 ## Security
 
 - **Trigger from trusted events only**: Call this workflow only from `schedule` and `workflow_dispatch` on the default branch. Never call it from `pull_request_target`.
-- **Privilege separation**: `generate` runs with `contents: read` only and has no access to write tokens or `app-private-key`. `commit` never executes repository scripts or build tools; it only validates and applies patches under `generated-paths`.
-- **Strict path allowlisting**: PRs touching any file outside `allowed-source-paths` and `generated-paths` (or touching `.github/`) are skipped. `commit` re-validates every file in the patch before applying and verifies the PR branch HEAD still matches the discovered SHA.
+- **Privilege separation**: `generate` runs with `contents: read` only and has no access to write tokens or `app-private-key`. `commit` never executes repository scripts or build tools; it obtains target PR branches and SHAs exclusively from `discover` outputs (never from the `generate` artifact) and only validates and applies patches under `generated-paths`.
+- **Strict path allowlisting**: PRs touching any file outside `allowed-source-paths` and `generated-paths` (or touching `.github/`) are skipped. `commit` rejects rename/copy and symlink patch headers pre-apply, re-verifies every staged index entry (file mode and exact path) via `git diff --cached --raw -z --no-renames` before committing, and verifies the PR branch HEAD still matches the discovered SHA.
 - **GitHub App token (recommended)**: Provide `app-client-id` and `app-private-key` so pushes re-trigger `pull_request` CI checks. The installation token is minted inside `commit` with `permission-contents: write` scoped to the current repository and automatically revoked in the post-step. When omitted, the workflow falls back to `GITHUB_TOKEN`, which pushes commits without triggering CI workflows.
+
+## Notes
+
+- When `setup: mise` is used, `jdx/mise-action` runs at the repository root regardless of `working-directory`; keep the `mise` configuration (`mise.toml` / `.mise.toml`) at the repository root.
+- When `setup: go` is used, `go-version-file` and `cache-dependency-path` are resolved relative to the **repository root**, whereas `working-directory` applies to `go mod download` and `generate-command`.
 
 ## Renovate Configuration (`gitIgnoredAuthors`)
 

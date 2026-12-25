@@ -9,7 +9,7 @@ jobs:
   actions-lock-verify:
     permissions:
       contents: read
-    uses: berquerant/reusable-workflows/.github/workflows/actions-lock-verify.yml@v0.11.2
+    uses: berquerant/reusable-workflows/.github/workflows/actions-lock-verify.yml@v0.12.0
 ```
 
 ## Inputs
@@ -23,3 +23,7 @@ jobs:
 ## Permissions
 
 Requires `contents: read` on the caller job.
+
+## Required Status Checks
+
+Register `<caller-job-id> / Verify actions.lock` (e.g. `actions-lock-verify / Verify actions.lock`) in repository rulesets.
