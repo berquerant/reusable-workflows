@@ -118,7 +118,7 @@ jobs:
             while IFS= read -r line; do
               cleaned="$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's#^\./##' -e 's#/*$##')"
               [ -z "$cleaned" ] && continue
-              if [[ "$cleaned" == /* || "$cleaned" == *..* || "$cleaned" == .github || "$cleaned" == .github/* ]]; then
+              if [[ "$cleaned" == "." || "$cleaned" == /* || "$cleaned" == *..* || "$cleaned" == .github || "$cleaned" == .github/* ]]; then
                 echo "Disallowed path in ${label}: ${cleaned}" >&2
                 exit 1
               fi
@@ -153,10 +153,18 @@ jobs:
           }
 
           if [ -n "$PR_NUMBER" ]; then
-            candidates_json="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" | jq -c \
+            pr_json="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}")"
+            candidates_json="$(printf '%s' "$pr_json" | jq -c \
               --arg repo "$REPOSITORY" \
               --argjson actors "$actors_json" \
               '[select(.state == "open" and .draft == false and .head.repo.full_name == $repo and (.user.login as $u | $actors | index($u) != null)) | {number, head_ref: .head.ref, head_sha: .head.sha}]')"
+            if [ "$candidates_json" = "[]" ]; then
+              pr_state="$(printf '%s' "$pr_json" | jq -r '.state')"
+              pr_draft="$(printf '%s' "$pr_json" | jq -r '.draft')"
+              pr_head_repo="$(printf '%s' "$pr_json" | jq -r '.head.repo.full_name // ""')"
+              pr_actor="$(printf '%s' "$pr_json" | jq -r '.user.login // ""')"
+              echo "Skipping PR #${PR_NUMBER}: not eligible (state=${pr_state}, draft=${pr_draft}, head_repo=${pr_head_repo}, author=${pr_actor})"
+            fi
           else
             candidates_json="$(gh api --paginate "repos/${REPOSITORY}/pulls?state=open&per_page=100" | jq -s -c \
               --arg repo "$REPOSITORY" \
@@ -168,7 +176,7 @@ jobs:
           while IFS= read -r pr; do
             [ -z "$pr" ] && continue
             number="$(printf '%s' "$pr" | jq -r '.number')"
-            mapfile -t files < <(gh api --paginate "repos/${REPOSITORY}/pulls/${number}/files?per_page=100" | jq -s -r 'add[]?.filename')
+            mapfile -t files < <(gh api --paginate "repos/${REPOSITORY}/pulls/${number}/files?per_page=100" | jq -s -r 'add[]? | .filename, (.previous_filename // empty)')
             if [ "${#files[@]}" -eq 0 ]; then
               echo "Skipping PR #${number}: no changed files"
               continue
@@ -336,6 +344,7 @@ jobs:
           APP_TOKEN: ${{ steps.app-token.outputs.token }}
           APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
           FALLBACK_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
           GENERATED_PATHS: ${{ inputs.generated-paths }}
           COMMIT_MESSAGE: ${{ inputs.commit-message }}
           COMMIT_AUTHOR_NAME: ${{ inputs.commit-author-name }}
@@ -343,7 +352,13 @@ jobs:
         run: |
           set -euo pipefail
 
-          push_token="${APP_TOKEN:-$FALLBACK_TOKEN}"
+          if [ -n "$APP_TOKEN" ]; then
+            push_token="$APP_TOKEN"
+            echo "Using GitHub App installation token (app=${APP_SLUG})"
+          else
+            push_token="$FALLBACK_TOKEN"
+            echo "Using GITHUB_TOKEN fallback (pushed commits will not trigger CI workflows)"
+          fi
           if [ -z "$push_token" ]; then
             echo "No push token available" >&2
             exit 1
@@ -381,6 +396,9 @@ jobs:
 
           auth_b64="$(printf 'x-access-token:%s' "$push_token" | base64 | tr -d '\n')"
           auth_header="AUTHORIZATION: basic ${auth_b64}"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader"
+          export GIT_CONFIG_VALUE_0="$auth_header"
 
           shopt -s nullglob
           for meta in "${RUNNER_TEMP}"/patches/generated-patch-pr-*/meta.json; do
@@ -392,6 +410,11 @@ jobs:
 
             if [[ -z "$head_ref" || "$head_ref" == *..* || "$head_ref" == /* || ! "$head_sha" =~ ^[0-9a-f]{40}$ ]]; then
               echo "Invalid metadata for PR #${pr_number}; skipping" >&2
+              exit 1
+            fi
+
+            if grep -qE '^(new file mode|new mode|mode change .* =>) 120000$' "$patch_file"; then
+              echo "Patch for PR #${pr_number} contains disallowed symlink mode (120000)" >&2
               exit 1
             fi
 
@@ -407,7 +430,7 @@ jobs:
               fi
             done
 
-            git -c "http.https://github.com/.extraheader=${auth_header}" fetch --depth=1 origin "refs/heads/${head_ref}"
+            git fetch --depth=1 origin "refs/heads/${head_ref}"
             fetched_sha="$(git rev-parse FETCH_HEAD)"
             if [ "$fetched_sha" != "$head_sha" ]; then
               echo "PR #${pr_number} (${head_ref}) moved from ${head_sha} to ${fetched_sha}; skipping to avoid conflict"
@@ -424,7 +447,7 @@ jobs:
             fi
 
             git commit -m "$COMMIT_MESSAGE"
-            git -c "http.https://github.com/.extraheader=${auth_header}" push origin "HEAD:refs/heads/${head_ref}"
+            git push origin "HEAD:refs/heads/${head_ref}"
             echo "Pushed generated file update to PR #${pr_number} (${head_ref})"
 
             git reset --hard

@@ -117,7 +117,7 @@ Renovate treats PR branches with external commits as manually modified and stops
 
 ## Permissions
 
-Requires `pull-requests: read` and `contents: write` on the caller job (`contents: read` is sufficient if `app-client-id` and `app-private-key` are always configured, though declaring `contents: write` preserves fallback compatibility).
+Requires `pull-requests: read` and `contents: write` on the caller job (even when `app-client-id` and `app-private-key` are configured, because the `commit` job declares `contents: write` for `GITHUB_TOKEN` fallback compatibility).
 
 ## Required Status Checks
 
