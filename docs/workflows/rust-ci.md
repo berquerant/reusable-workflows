@@ -2,6 +2,8 @@
 
 Runs standard Rust CI jobs (`lint`, `test`, `build`, and `cargo audit`) in parallel using `rustup`, `Swatinem/rust-cache`, and `actions/cache` (for `cargo-audit`), plus an aggregated `Rust CI` summary job for repository rulesets.
 
+For repositories using `mise` (`jdx/mise-action`), use [`rust-mise-ci.yml`](rust-mise-ci.md).
+
 ## Usage
 
 ```yaml
