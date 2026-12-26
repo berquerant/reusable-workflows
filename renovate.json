@@ -3,6 +3,9 @@
   "extends": [
     "github>berquerant/renovate-config"
   ],
+  "ignorePaths": [
+    "tests/fixtures/**"
+  ],
   "lockFileMaintenance": {
     "enabled": true
   }
