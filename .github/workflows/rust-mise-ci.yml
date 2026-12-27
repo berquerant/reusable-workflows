@@ -90,7 +90,7 @@ jobs:
           submodules: ${{ inputs.submodules }} # enable when workspace or tests depend on git submodules
           persist-credentials: false
       - name: Set up mise
-        uses: jdx/mise-action@v5.6.2
+        uses: jdx/mise-action@v5.7.0
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2.9.3
         with:
@@ -115,7 +115,7 @@ jobs:
           submodules: ${{ inputs.submodules }} # enable when workspace depends on git submodules
           persist-credentials: false
       - name: Set up mise
-        uses: jdx/mise-action@v5.6.2
+        uses: jdx/mise-action@v5.7.0
       - name: Cache cargo-audit
         id: cache-audit
         uses: actions/cache@v6.1.0
