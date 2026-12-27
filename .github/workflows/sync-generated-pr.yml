@@ -253,7 +253,7 @@ jobs:
         run: go mod download
       - name: Set up mise
         if: inputs.setup == 'mise'
-        uses: jdx/mise-action@v5.6.2
+        uses: jdx/mise-action@v5.7.0
       - name: Set up Helm
         if: inputs.setup == 'helm'
         uses: azure/setup-helm@v5.1.0
