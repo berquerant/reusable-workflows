@@ -27,6 +27,10 @@ on:
         default: |
           renovate[bot]
           dependabot[bot]
+      base-branch:
+        description: Target base branch for eligible PRs (defaults to repository default branch)
+        type: string
+        default: ""
       pr-number:
         description: Optional single PR number to inspect instead of scanning all open PRs
         type: string
@@ -39,14 +43,14 @@ on:
         description: Path to go.mod relative to repository root (used when setup is go)
         type: string
         default: go.mod
-      cache-dependency-path:
-        description: Path to go.sum relative to repository root (used when setup is go)
-        type: string
-        default: go.sum
       helm-version:
         description: Pinned Helm version to install via azure/setup-helm (used when setup is helm)
         type: string
         default: v4.3.3
+      environment:
+        description: Optional GitHub Deployment Environment name for commit job protection rules
+        type: string
+        default: ""
       commit-message:
         description: Commit message for generated file updates
         type: string
@@ -92,6 +96,8 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           SETUP: ${{ inputs.setup }}
           PR_NUMBER: ${{ inputs.pr-number }}
+          BASE_BRANCH: ${{ inputs.base-branch }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           ALLOWED_ACTORS: ${{ inputs.allowed-actors }}
           ALLOWED_SOURCE_PATHS: ${{ inputs.allowed-source-paths }}
           GENERATED_PATHS: ${{ inputs.generated-paths }}
@@ -108,6 +114,18 @@ jobs:
 
           if [ -n "$PR_NUMBER" ] && ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
             echo "Invalid pr-number: ${PR_NUMBER}" >&2
+            exit 1
+          fi
+
+          base_branch="$BASE_BRANCH"
+          if [ -z "$base_branch" ]; then
+            base_branch="$DEFAULT_BRANCH"
+          fi
+          if [ -z "$base_branch" ]; then
+            base_branch="$(gh api "repos/${REPOSITORY}" --jq '.default_branch // empty')"
+          fi
+          if [ -z "$base_branch" ] || [[ "$base_branch" == *$'\n'* || "$base_branch" == *$'\r'* ]]; then
+            echo "Invalid or empty base-branch: ${base_branch}" >&2
             exit 1
           fi
 
@@ -160,20 +178,23 @@ jobs:
             pr_json="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}")"
             candidates_json="$(printf '%s' "$pr_json" | jq -c \
               --arg repo "$REPOSITORY" \
+              --arg base "$base_branch" \
               --argjson actors "$actors_json" \
-              '[select(.state == "open" and .draft == false and .head.repo.full_name == $repo and (.user.login as $u | $actors | index($u) != null)) | {number, head_ref: .head.ref, head_sha: .head.sha}]')"
+              '[select(.state == "open" and .draft == false and .base.ref == $base and .head.repo.full_name == $repo and (.user.login as $u | $actors | index($u) != null)) | {number, head_ref: .head.ref, head_sha: .head.sha}]')"
             if [ "$candidates_json" = "[]" ]; then
               pr_state="$(printf '%s' "$pr_json" | jq -r '.state')"
               pr_draft="$(printf '%s' "$pr_json" | jq -r '.draft')"
+              pr_base_ref="$(printf '%s' "$pr_json" | jq -r '.base.ref // ""')"
               pr_head_repo="$(printf '%s' "$pr_json" | jq -r '.head.repo.full_name // ""')"
               pr_actor="$(printf '%s' "$pr_json" | jq -r '.user.login // ""')"
-              echo "Skipping PR #${PR_NUMBER}: not eligible (state=${pr_state}, draft=${pr_draft}, head_repo=${pr_head_repo}, author=${pr_actor})"
+              echo "Skipping PR #${PR_NUMBER}: not eligible (state=${pr_state}, draft=${pr_draft}, base_ref=${pr_base_ref}, head_repo=${pr_head_repo}, author=${pr_actor})"
             fi
           else
             candidates_json="$(gh api --paginate "repos/${REPOSITORY}/pulls?state=open&per_page=100" | jq -s -c \
               --arg repo "$REPOSITORY" \
+              --arg base "$base_branch" \
               --argjson actors "$actors_json" \
-              '[add[]? | select(.draft == false and .head.repo.full_name == $repo and (.user.login as $u | $actors | index($u) != null)) | {number, head_ref: .head.ref, head_sha: .head.sha}]')"
+              '[add[]? | select(.draft == false and .base.ref == $base and .head.repo.full_name == $repo and (.user.login as $u | $actors | index($u) != null)) | {number, head_ref: .head.ref, head_sha: .head.sha}]')"
           fi
 
           eligible='[]'
@@ -245,8 +266,8 @@ jobs:
         uses: actions/setup-go@v7.1.0
         with:
           go-version-file: ${{ inputs.go-version-file }}
-          cache-dependency-path: ${{ inputs.cache-dependency-path }}
-          check-latest: true # use the latest patch release matching go.mod
+          cache: false # prevent untrusted PR code from poisoning default-branch Actions cache
+          check-latest: false # pin to go.mod version for reproducible generation
       - name: Download Go modules
         if: inputs.setup == 'go'
         working-directory: ${{ inputs.working-directory }}
@@ -254,6 +275,8 @@ jobs:
       - name: Set up mise
         if: inputs.setup == 'mise'
         uses: jdx/mise-action@v5.7.0
+        with:
+          cache: false # prevent untrusted PR code from poisoning default-branch Actions cache
       - name: Set up Helm
         if: inputs.setup == 'helm'
         uses: azure/setup-helm@v5.1.0
@@ -321,6 +344,7 @@ jobs:
       - generate
     if: always() && needs.discover.outputs.has-prs == 'true' && (needs.generate.result == 'success' || needs.generate.result == 'failure')
     runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
     timeout-minutes: 5
     permissions:
       contents: write # push generated file commits to eligible PR branches (fallback when GitHub App is not configured)
@@ -448,8 +472,15 @@ jobs:
               exit 1
             fi
 
-            if grep -qE '^(new file mode|new mode|mode change .* =>) 120000[[:space:]]*$' "$patch_file"; then
-              echo "Patch for PR #${pr_number} contains disallowed symlink mode (120000)" >&2
+            bad_mode="$(grep -E '^(new file mode|deleted file mode|old mode|new mode)[[:space:]]' "$patch_file" | grep -vE '^(new file mode|deleted file mode|old mode|new mode) (100644|100755)[[:space:]]*$' || true)"
+            if [ -n "$bad_mode" ]; then
+              echo "Patch for PR #${pr_number} contains disallowed file mode header: ${bad_mode}" >&2
+              exit 1
+            fi
+
+            bad_mode_change="$(grep -E '^mode change[[:space:]]' "$patch_file" | grep -vE '^mode change (100644|100755) => (100644|100755)[[:space:]]*$' || true)"
+            if [ -n "$bad_mode_change" ]; then
+              echo "Patch for PR #${pr_number} contains disallowed mode change header: ${bad_mode_change}" >&2
               exit 1
             fi
 
@@ -498,12 +529,24 @@ jobs:
             git diff --cached --raw -z --no-renames > "$staged_raw"
             while IFS= read -r -d '' meta_rec && IFS= read -r -d '' staged_path; do
               read -r old_mode new_mode _old_oid _new_oid _status <<< "${meta_rec#:}"
-              if [ "$old_mode" = "120000" ] || [ "$new_mode" = "120000" ]; then
-                echo "Staged change for PR #${pr_number} contains disallowed symlink mode (${old_mode} -> ${new_mode}): ${staged_path}" >&2
-                git reset --hard
-                git clean -fd
-                exit 1
-              fi
+              case "$old_mode" in
+                000000|100644|100755) ;;
+                *)
+                  echo "Staged change for PR #${pr_number} contains disallowed old mode (${old_mode}): ${staged_path}" >&2
+                  git reset --hard
+                  git clean -fd
+                  exit 1
+                  ;;
+              esac
+              case "$new_mode" in
+                000000|100644|100755) ;;
+                *)
+                  echo "Staged change for PR #${pr_number} contains disallowed new mode (${new_mode}): ${staged_path}" >&2
+                  git reset --hard
+                  git clean -fd
+                  exit 1
+                  ;;
+              esac
               if [[ -z "$staged_path" || "$staged_path" == /* || "$staged_path" == *..* || "$staged_path" == .git || "$staged_path" == .git/* || "$staged_path" == .github || "$staged_path" == .github/* ]] || ! path_matches "$staged_path" "${gen_paths[@]}"; then
                 echo "Staged change for PR #${pr_number} contains disallowed path: ${staged_path}" >&2
                 git reset --hard
