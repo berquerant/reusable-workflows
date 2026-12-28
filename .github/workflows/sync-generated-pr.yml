@@ -318,10 +318,12 @@ jobs:
           git add -A -- "${existing_paths[@]}"
 
           bundle_dir="${RUNNER_TEMP}/patch-bundle"
+          rm -rf -- "$bundle_dir" # prevent pre-planted files or symlinks from generate-command
           mkdir -p "$bundle_dir"
-          git diff --cached --binary --no-renames -- "${existing_paths[@]}" > "${bundle_dir}/patch.diff"
+          patch_file="${bundle_dir}/patch-pr-${PR_NUMBER}.diff"
+          git diff --cached --binary --no-renames -- "${existing_paths[@]}" > "$patch_file"
 
-          if [ -s "${bundle_dir}/patch.diff" ]; then
+          if [ -s "$patch_file" ]; then
             echo "Detected generated file diff for PR #${PR_NUMBER}"
             echo "has-diff=true" >> "$GITHUB_OUTPUT"
           else
@@ -354,13 +356,13 @@ jobs:
         with:
           pattern: generated-patch-pr-*
           path: ${{ runner.temp }}/patches
-          merge-multiple: false
+          merge-multiple: true # extract patch-pr-<num>.diff identically for single and multiple artifacts
       - name: Check for patches
         id: check-patches
         run: |
           set -euo pipefail
           shopt -s nullglob
-          patches=("${RUNNER_TEMP}"/patches/generated-patch-pr-*/patch.diff)
+          patches=("${RUNNER_TEMP}"/patches/patch-pr-*.diff)
           if [ "${#patches[@]}" -gt 0 ]; then
             echo "Found ${#patches[@]} patch bundle(s) to commit"
             echo "has-patches=true" >> "$GITHUB_OUTPUT"
@@ -456,7 +458,7 @@ jobs:
             pr_number="$(jq -r '.number' <<< "$pr")"
             head_ref="$(jq -r '.head_ref' <<< "$pr")"
             head_sha="$(jq -r '.head_sha' <<< "$pr")"
-            patch_file="${RUNNER_TEMP}/patches/generated-patch-pr-${pr_number}/patch.diff"
+            patch_file="${RUNNER_TEMP}/patches/patch-pr-${pr_number}.diff"
 
             if [ ! -f "$patch_file" ]; then
               continue
