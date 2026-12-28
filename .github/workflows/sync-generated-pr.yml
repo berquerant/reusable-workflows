@@ -64,17 +64,17 @@ on:
         type: string
         default: ""
       app-client-id:
-        description: Optional GitHub App Client ID for minting a short-lived installation token
+        description: GitHub App Client ID for minting a short-lived installation token
         type: string
-        default: ""
+        required: true
       timeout-minutes:
         description: Job timeout in minutes
         type: number
         default: 10
     secrets:
       app-private-key:
-        description: Optional GitHub App private key paired with app-client-id
-        required: false
+        description: GitHub App private key paired with app-client-id
+        required: true
 
 jobs:
   discover:
@@ -98,6 +98,7 @@ jobs:
           PR_NUMBER: ${{ inputs.pr-number }}
           BASE_BRANCH: ${{ inputs.base-branch }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          APP_CLIENT_ID: ${{ inputs.app-client-id }}
           ALLOWED_ACTORS: ${{ inputs.allowed-actors }}
           ALLOWED_SOURCE_PATHS: ${{ inputs.allowed-source-paths }}
           GENERATED_PATHS: ${{ inputs.generated-paths }}
@@ -114,6 +115,11 @@ jobs:
 
           if [ -n "$PR_NUMBER" ] && ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
             echo "Invalid pr-number: ${PR_NUMBER}" >&2
+            exit 1
+          fi
+
+          if [ -z "$APP_CLIENT_ID" ]; then
+            echo "app-client-id must be non-empty" >&2
             exit 1
           fi
 
@@ -349,7 +355,7 @@ jobs:
     environment: ${{ inputs.environment }}
     timeout-minutes: 5
     permissions:
-      contents: write # push generated file commits to eligible PR branches (fallback when GitHub App is not configured)
+      contents: read # checkout repository; pushes use the short-lived GitHub App token
     steps:
       - name: Download generated patches
         uses: actions/download-artifact@v8.0.2
@@ -372,7 +378,7 @@ jobs:
           fi
       - name: Create GitHub App token
         id: app-token
-        if: steps.check-patches.outputs.has-patches == 'true' && inputs.app-client-id != ''
+        if: steps.check-patches.outputs.has-patches == 'true'
         uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ inputs.app-client-id }}
@@ -390,7 +396,6 @@ jobs:
           GENERATED_PATHS_JSON: ${{ needs.discover.outputs.generated-paths }}
           APP_TOKEN: ${{ steps.app-token.outputs.token }}
           APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
-          FALLBACK_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_SERVER_URL: ${{ github.server_url }}
           COMMIT_MESSAGE: ${{ inputs.commit-message }}
           COMMIT_AUTHOR_NAME: ${{ inputs.commit-author-name }}
@@ -398,29 +403,19 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ -n "$APP_TOKEN" ]; then
-            push_token="$APP_TOKEN"
-            echo "Using GitHub App installation token (app=${APP_SLUG})"
-          else
-            push_token="$FALLBACK_TOKEN"
-            echo "Using GITHUB_TOKEN fallback (pushed commits will not trigger CI workflows)"
-          fi
-          if [ -z "$push_token" ]; then
-            echo "No push token available" >&2
+          if [ -z "$APP_TOKEN" ] || [ -z "$APP_SLUG" ]; then
+            echo "GitHub App token or slug is empty; app-client-id and app-private-key are required" >&2
             exit 1
           fi
+          push_token="$APP_TOKEN"
+          echo "Using GitHub App installation token (app=${APP_SLUG})"
 
           author_name="$COMMIT_AUTHOR_NAME"
           author_email="$COMMIT_AUTHOR_EMAIL"
           if [ -z "$author_name" ] || [ -z "$author_email" ]; then
-            if [ -n "$APP_SLUG" ]; then
-              bot_id="$(GH_TOKEN="$push_token" gh api "users/${APP_SLUG}%5Bbot%5D" --jq '.id')"
-              author_name="${author_name:-${APP_SLUG}[bot]}"
-              author_email="${author_email:-${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com}"
-            else
-              author_name="${author_name:-github-actions[bot]}"
-              author_email="${author_email:-41898282+github-actions[bot]@users.noreply.github.com}"
-            fi
+            bot_id="$(GH_TOKEN="$push_token" gh api "users/${APP_SLUG}%5Bbot%5D" --jq '.id')"
+            author_name="${author_name:-${APP_SLUG}[bot]}"
+            author_email="${author_email:-${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com}"
           fi
 
           git config user.name "$author_name"
