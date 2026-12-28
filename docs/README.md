@@ -3,6 +3,7 @@
 | Workflow | Description |
 | :--- | :--- |
 | [`actions-lock-verify.yml`](workflows/actions-lock-verify.md) | Verifies `.github/workflows/actions.lock` with `gh actions-lock --verify` |
+| [`verify-release-tag.yml`](workflows/verify-release-tag.md) | Verifies release tag SemVer format and reachability from `origin/<target-branch>` |
 | [`sync-generated-pr.yml`](workflows/sync-generated-pr.md) | Regenerates and commits derived files (e.g. `NOTICE`, golden snapshots) on eligible bot PRs |
 | [`helm-chart-ci.yml`](workflows/helm-chart-ci.md) | Runs `helm lint --strict`, `ct lint`, and `ct install` on a `kind` cluster |
 | [`helm-chart-snapshot.yml`](workflows/helm-chart-snapshot.md) | Generates Helm chart manifests and compares against golden snapshots |
@@ -22,7 +23,7 @@ This repository verifies the Go, Rust, and Python CI workflows against fixtures 
 
 ## Composite Actions
 
-See [Composite Actions](actions/README.md) for `setup-go`, `setup-rust`, `shellcheck`, and `setup-buildx`.
+See [Composite Actions](actions/README.md) for `setup-go`, `setup-rust`, `shellcheck`, `setup-buildx`, and `verify-release-tag`.
 
 ## Security Notes for Callers
 
