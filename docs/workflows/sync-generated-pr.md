@@ -31,7 +31,7 @@ concurrency:
 jobs:
   sync:
     permissions:
-      contents: write # fallback push permission when GitHub App is not configured
+      contents: read # checkout repository; pushes use the GitHub App token
       pull-requests: read # discover open bot PRs and inspect changed files
     uses: berquerant/reusable-workflows/.github/workflows/sync-generated-pr.yml@v0.12.0
     with:
@@ -91,14 +91,14 @@ jobs:
 | `commit-message` | `string` | no | `chore: update generated files` | Commit message for generated file updates |
 | `commit-author-name` | `string` | no | `""` | Optional git author/committer name override |
 | `commit-author-email` | `string` | no | `""` | Optional git author/committer email override |
-| `app-client-id` | `string` | no | `""` | Optional GitHub App Client ID for minting a short-lived installation token |
+| `app-client-id` | `string` | yes | — | GitHub App Client ID for minting a short-lived installation token |
 | `timeout-minutes` | `number` | no | `10` | Job timeout in minutes |
 
 ## Secrets
 
 | Secret | Required | Description |
 | :--- | :---: | :--- |
-| `app-private-key` | no | Optional GitHub App private key paired with `app-client-id` |
+| `app-private-key` | yes | GitHub App private key paired with `app-client-id` |
 
 ## Security
 
@@ -108,7 +108,7 @@ jobs:
 - **Privilege separation & cache isolation**: `generate` runs with `contents: read` only, disables Actions caching (`cache: false` on `actions/setup-go` and `jdx/mise-action`, with `check-latest: false` on `actions/setup-go`) so untrusted PR code cannot poison default-branch caches, and has no access to write tokens or `app-private-key`. `commit` never executes repository scripts or build tools; it obtains target PR branches and SHAs exclusively from `discover` outputs (never from the `generate` artifact) and only validates and applies patches under `generated-paths`.
 - **Strict path and file-mode allowlisting**: PRs touching any file outside `allowed-source-paths` and `generated-paths` (or touching `.github/`) are skipped. `commit` rejects rename/copy headers and allowlists only regular file modes (`100644`/`100755`, rejecting symlinks `120000`, gitlinks `160000`, and other modes) in pre-apply patch headers, re-verifies every staged index entry (`000000`/`100644`/`100755` modes and exact path) via `git diff --cached --raw -z --no-renames` before committing, and verifies the PR branch HEAD still matches the discovered SHA.
 - **Deployment environment protection rules (`environment`)**: Passing `environment` applies GitHub Deployment Environment protection rules (such as restricting `commit` execution to the default branch or requiring reviewers). Note that when passing secrets explicitly (`app-private-key: ${{ secrets.SYNC_APP_PRIVATE_KEY }}`), GitHub Actions cannot read Environment Secrets because caller jobs cannot specify `environment:`; keep `SYNC_APP_PRIVATE_KEY` as a repository or organization secret rather than switching to `secrets: inherit`.
-- **GitHub App token & rulesets (recommended)**: Grant the GitHub App only `Contents: Read and write` (plus required `Metadata: Read-only`) on the target repository—never grant `Workflows` permission. Protect the default branch and release tags (e.g. `v*`) with repository rulesets without adding the App to the bypass list so a compromised token cannot push to protected branches or trigger tag-based release workflows. The installation token is minted inside `commit` with `permission-contents: write` scoped to the current repository and automatically revoked in the post-step. When omitted, the workflow falls back to `GITHUB_TOKEN`, which pushes commits without triggering CI workflows.
+- **GitHub App token & rulesets (required)**: This workflow requires `app-client-id` and `app-private-key` (no `GITHUB_TOKEN` push fallback) so every push uses a short-lived installation token and re-triggers `pull_request` CI checks. Grant the GitHub App only `Contents: Read and write` (plus required `Metadata: Read-only`) on the target repository—never grant `Workflows` permission. Protect the default branch and release tags (e.g. `v*`) with repository rulesets without adding the App to the bypass list so a compromised token cannot push to protected branches or trigger tag-based release workflows. The installation token is minted inside `commit` with `permission-contents: write` scoped to the current repository and automatically revoked in the post-step.
 
 ## Notes
 
@@ -118,7 +118,7 @@ jobs:
 
 ## Renovate Configuration (`gitIgnoredAuthors`)
 
-Renovate treats PR branches with external commits as manually modified and stops rebasing them unless the commit author email is listed in `gitIgnoredAuthors`. Add the GitHub App bot email (or `41898282+github-actions[bot]@users.noreply.github.com` when using `GITHUB_TOKEN`) to your shared Renovate config:
+Renovate treats PR branches with external commits as manually modified and stops rebasing them unless the commit author email is listed in `gitIgnoredAuthors`. Add the GitHub App bot email to your shared Renovate config:
 
 ```json
 {
@@ -130,7 +130,7 @@ Renovate treats PR branches with external commits as manually modified and stops
 
 ## Permissions
 
-Requires `pull-requests: read` and `contents: write` on the caller job (even when `app-client-id` and `app-private-key` are configured, because the `commit` job declares `contents: write` for `GITHUB_TOKEN` fallback compatibility).
+Requires `pull-requests: read` and `contents: read` on the caller job. Pushes are performed solely with the short-lived GitHub App installation token (`app-client-id` and `app-private-key`).
 
 ## Required Status Checks
 
