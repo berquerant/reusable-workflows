@@ -55,3 +55,19 @@ Sets up Docker Buildx with configurable `buildkitd-config-inline` (defaults to `
 | Input | Required | Default | Description |
 | :--- | :---: | :--- | :--- |
 | `buildkitd-config-inline` | no | `[registry."docker.io"]\n  mirrors = ["mirror.gcr.io"]` | Inline BuildKit daemon configuration |
+
+## `actions/verify-release-tag`
+
+Verifies that a release tag matches a SemVer regex and points to a commit reachable from `origin/<target-branch>`.
+Requires a prior `actions/checkout` step with `fetch-depth: 0`.
+
+```yaml
+- uses: berquerant/reusable-workflows/actions/verify-release-tag@v0.12.0
+```
+
+| Input | Required | Default | Description |
+| :--- | :---: | :--- | :--- |
+| `tag-name` | no | `""` | Tag name to validate (defaults to `GITHUB_REF_NAME` when empty) |
+| `target-sha` | no | `""` | Commit SHA or ref to check for ancestry (defaults to `GITHUB_SHA` when empty) |
+| `target-branch` | no | `main` | Target branch on `origin` whose history must contain `target-sha` |
+| `semver-regex` | no | `^v(0\|[1-9][0-9]*)\.(0\|[1-9][0-9]*)\.(0\|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$` | Bash extended regex that `tag-name` must match |

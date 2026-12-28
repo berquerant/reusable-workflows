@@ -73,3 +73,31 @@ jobs:
           persist-credentials: false
       - name: Run ShellCheck action
         uses: ./actions/shellcheck # zizmor: ignore[self-repository]
+
+  verify-release-tag-action:
+    name: Verify Release Tag action
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # checkout full history for verify-release-tag composite action smoke test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0 # required by verify-release-tag for ancestry check
+          persist-credentials: false
+      - name: Run verify-release-tag action (valid SemVer prerelease)
+        uses: ./actions/verify-release-tag # zizmor: ignore[self-repository]
+        with:
+          tag-name: v1.2.3-rc.1
+          target-sha: refs/remotes/origin/main
+          target-branch: main
+
+  verify-release-tag-workflow:
+    permissions:
+      contents: read # checkout full history for verify-release-tag reusable workflow smoke test
+    uses: ./.github/workflows/verify-release-tag.yml # zizmor: ignore[self-repository]
+    with:
+      tag-name: v1.2.3-rc.1
+      target-sha: refs/remotes/origin/main
+      target-branch: main
