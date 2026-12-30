@@ -9,7 +9,7 @@ jobs:
   ci:
     permissions:
       contents: read
-    uses: berquerant/reusable-workflows/.github/workflows/helm-chart-ci.yml@v0.16.0
+    uses: berquerant/reusable-workflows/.github/workflows/helm-chart-ci.yml@v0.17.0
     with:
       chart-dir: charts/fluent-sandbox
 ```

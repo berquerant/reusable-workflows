@@ -11,7 +11,7 @@ jobs:
   verify-tag:
     permissions:
       contents: read
-    uses: berquerant/reusable-workflows/.github/workflows/verify-release-tag.yml@v0.16.0
+    uses: berquerant/reusable-workflows/.github/workflows/verify-release-tag.yml@v0.17.0
 
   release:
     needs:

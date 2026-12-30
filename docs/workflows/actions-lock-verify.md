@@ -9,7 +9,7 @@ jobs:
   actions-lock-verify:
     permissions:
       contents: read
-    uses: berquerant/reusable-workflows/.github/workflows/actions-lock-verify.yml@v0.16.0
+    uses: berquerant/reusable-workflows/.github/workflows/actions-lock-verify.yml@v0.17.0
 ```
 
 ## Inputs

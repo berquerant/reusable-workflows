@@ -1,13 +1,13 @@
 # Composite Actions
 
-Callers should pin action references to a release tag (e.g. `@v0.16.0`) or full commit SHA.
+Callers should pin action references to a release tag (e.g. `@v0.17.0`) or full commit SHA.
 
 ## `actions/setup-go`
 
 Sets up Go with `actions/setup-go` and runs `go mod download`.
 
 ```yaml
-- uses: berquerant/reusable-workflows/actions/setup-go@v0.16.0
+- uses: berquerant/reusable-workflows/actions/setup-go@v0.17.0
 ```
 
 | Input | Required | Default | Description |
@@ -22,7 +22,7 @@ Sets up Go with `actions/setup-go` and runs `go mod download`.
 Sets up the Rust toolchain via `rustup` and caches Cargo artifacts with `Swatinem/rust-cache`.
 
 ```yaml
-- uses: berquerant/reusable-workflows/actions/setup-rust@v0.16.0
+- uses: berquerant/reusable-workflows/actions/setup-rust@v0.17.0
 ```
 
 | Input | Required | Default | Description |
@@ -36,7 +36,7 @@ Sets up the Rust toolchain via `rustup` and caches Cargo artifacts with `Swatine
 Registers `shellcheck-matcher.json` and runs `shellcheck -f gcc` on tracked `*.sh` files (or specified `files`).
 
 ```yaml
-- uses: berquerant/reusable-workflows/actions/shellcheck@v0.16.0
+- uses: berquerant/reusable-workflows/actions/shellcheck@v0.17.0
 ```
 
 | Input | Required | Default | Description |
@@ -49,7 +49,7 @@ Registers `shellcheck-matcher.json` and runs `shellcheck -f gcc` on tracked `*.s
 Sets up Docker Buildx with configurable `buildkitd-config-inline` (defaults to `mirror.gcr.io` mirror for `docker.io`).
 
 ```yaml
-- uses: berquerant/reusable-workflows/actions/setup-buildx@v0.16.0
+- uses: berquerant/reusable-workflows/actions/setup-buildx@v0.17.0
 ```
 
 | Input | Required | Default | Description |
@@ -62,7 +62,7 @@ Verifies that a release tag matches a SemVer regex and points to a commit reacha
 Requires a prior `actions/checkout` step with `fetch-depth: 0`.
 
 ```yaml
-- uses: berquerant/reusable-workflows/actions/verify-release-tag@v0.16.0
+- uses: berquerant/reusable-workflows/actions/verify-release-tag@v0.17.0
 ```
 
 | Input | Required | Default | Description |

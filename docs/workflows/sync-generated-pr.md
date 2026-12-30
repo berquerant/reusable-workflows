@@ -33,7 +33,7 @@ jobs:
     permissions:
       contents: read # checkout repository; pushes use the GitHub App token
       pull-requests: read # discover open bot PRs and inspect changed files
-    uses: berquerant/reusable-workflows/.github/workflows/sync-generated-pr.yml@v0.16.0
+    uses: berquerant/reusable-workflows/.github/workflows/sync-generated-pr.yml@v0.17.0
     with:
       setup: go
       generate-command: make NOTICE
