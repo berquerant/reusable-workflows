@@ -91,6 +91,7 @@ jobs:
           INPUT_OS: ${{ inputs.os }}
           INPUT_ARCH: ${{ inputs.arch }}
           INPUT_EXCLUDE: ${{ inputs.exclude }}
+          INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
           INPUT_LINUX_LIBC: ${{ inputs.linux-libc }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
           INPUT_TAG_NAME: ${{ inputs.tag-name }}
@@ -116,13 +117,18 @@ jobs:
               ;;
           esac
 
-          if [ -n "$INPUT_BINARY_NAME" ] && ! [[ "$INPUT_BINARY_NAME" =~ ^[A-Za-z0-9._-]+$ ]]; then
+          if [ -z "$INPUT_WORKING_DIRECTORY" ] || [[ "$INPUT_WORKING_DIRECTORY" == /* || "$INPUT_WORKING_DIRECTORY" == -* || "$INPUT_WORKING_DIRECTORY" == ".." || "$INPUT_WORKING_DIRECTORY" == ../* || "$INPUT_WORKING_DIRECTORY" == */../* || "$INPUT_WORKING_DIRECTORY" == */.. || "$INPUT_WORKING_DIRECTORY" == *$'\n'* || "$INPUT_WORKING_DIRECTORY" == *$'\r'* ]]; then
+            echo "Invalid working-directory: ${INPUT_WORKING_DIRECTORY}" >&2
+            exit 1
+          fi
+
+          if [ -n "$INPUT_BINARY_NAME" ] && ! [[ "$INPUT_BINARY_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
             echo "Invalid binary-name: ${INPUT_BINARY_NAME}" >&2
             exit 1
           fi
 
           tag_name="${INPUT_TAG_NAME:-${GITHUB_REF_NAME}}"
-          if [ -z "$tag_name" ] || [[ "$tag_name" == -* ]] || [[ "$tag_name" == *$'\n'* || "$tag_name" == *$'\r'* ]]; then
+          if [[ "$tag_name" == *..* ]] || ! [[ "$tag_name" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
             echo "Invalid or empty tag-name: ${tag_name}" >&2
             exit 1
           fi
@@ -156,7 +162,7 @@ jobs:
           # Validate include-files tokens early before starting platform runners.
           while IFS= read -r file; do
             [ -z "$file" ] && continue
-            if [[ "$file" == /* || "$file" == -* || "$file" == *..* ]]; then
+            if [[ "$file" == /* || "$file" == -* || "$file" == ".." || "$file" == ../* || "$file" == */../* || "$file" == */.. || "$file" == *$'\n'* || "$file" == *$'\r'* ]]; then
               echo "Invalid path in include-files: ${file}" >&2
               exit 1
             fi
@@ -275,10 +281,11 @@ jobs:
             exit 1
           fi
 
+          delim="EOF_$(openssl rand -hex 16)"
           {
-            echo "targets=${targets}"
-            echo "target-count=${target_count}"
-            echo "tag-name=${tag_name}"
+            printf 'targets<<%s\n%s\n%s\n' "$delim" "$targets" "$delim"
+            printf 'target-count=%s\n' "$target_count"
+            printf 'tag-name=%s\n' "$tag_name"
           } >> "$GITHUB_OUTPUT"
           echo "Prepared ${target_count} target(s) for ${tag_name}: ${targets}"
 
@@ -325,8 +332,13 @@ jobs:
           TAG_NAME: ${{ needs.prepare.outputs.tag-name }}
         run: |
           set -euo pipefail
-          meta_json="$(cargo metadata --no-deps --format-version 1)"
+          meta_json="$(cargo metadata --locked --no-deps --format-version 1)"
           target_dir="$(printf '%s' "$meta_json" | jq -r '.target_directory')"
+
+          if [ -z "$target_dir" ] || [[ "$target_dir" == -* ]] || [[ "$target_dir" == *$'\n'* || "$target_dir" == *$'\r'* ]]; then
+            echo "Resolved target-directory is invalid: ${target_dir}" >&2
+            exit 1
+          fi
 
           if [ -n "$INPUT_BINARY_NAME" ]; then
             matches="$(printf '%s' "$meta_json" | jq -c --arg bin "$INPUT_BINARY_NAME" \
@@ -349,7 +361,7 @@ jobs:
           binary_name="$(printf '%s' "$matches" | jq -r '.[0].name')"
           version="$(printf '%s' "$matches" | jq -r '.[0].version')"
 
-          if ! [[ "$binary_name" =~ ^[A-Za-z0-9._-]+$ ]]; then
+          if ! [[ "$binary_name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
             echo "Resolved binary name contains unsafe characters: ${binary_name}" >&2
             exit 1
           fi
@@ -366,10 +378,11 @@ jobs:
             fi
           fi
 
+          delim="EOF_$(openssl rand -hex 16)"
           {
-            echo "binary-name=${binary_name}"
-            echo "version=${version}"
-            echo "target-directory=${target_dir}"
+            printf 'binary-name=%s\n' "$binary_name"
+            printf 'version=%s\n' "$version"
+            printf 'target-directory<<%s\n%s\n%s\n' "$delim" "$target_dir" "$delim"
           } >> "$GITHUB_OUTPUT"
           echo "Resolved binary=${binary_name}, version=${version}, target_directory=${target_dir}"
       - name: Build release binary
@@ -390,6 +403,7 @@ jobs:
           esac
           cargo build --release --locked --target "$TARGET" --bin "$BINARY_NAME"
       - name: Package archive
+        id: package
         working-directory: ${{ inputs.working-directory }}
         env:
           TARGET: ${{ matrix.target.target }}
@@ -401,9 +415,25 @@ jobs:
           INCLUDE_FILES: ${{ inputs.include-files }}
         run: |
           set -euo pipefail
+
+          # Verify target stays strictly inside base after canonical symlink resolution.
+          check_confined() {
+            python3 -c '
+          import os, sys
+          base = os.path.realpath(sys.argv[1])
+          target = os.path.realpath(sys.argv[2])
+          if os.path.commonpath([base, target]) != base or target == base:
+              sys.exit(1)
+          ' "$1" "$2"
+          }
+
           bin_path="${TARGET_DIR}/${TARGET}/release/${BINARY_NAME}"
-          if [ ! -f "$bin_path" ]; then
-            echo "Built binary not found: ${bin_path}" >&2
+          if [ ! -f "$bin_path" ] || [ -L "$bin_path" ] || [ ! -s "$bin_path" ]; then
+            echo "Built binary is missing, empty, or a symlink: ${bin_path}" >&2
+            exit 1
+          fi
+          if ! check_confined "$TARGET_DIR" "$bin_path"; then
+            echo "Built binary resolves outside target directory: ${bin_path}" >&2
             exit 1
           fi
 
@@ -414,23 +444,35 @@ jobs:
           rm -rf -- "$stage_dir" "$dist_dir"
           mkdir -p "$stage_dir" "$dist_dir"
 
-          cp "$bin_path" "${stage_dir}/${BINARY_NAME}"
+          cp -P -- "$bin_path" "${stage_dir}/${BINARY_NAME}"
           chmod 0755 "${stage_dir}/${BINARY_NAME}"
 
           archive_items=("$BINARY_NAME")
           while IFS= read -r rel_path; do
             [ -z "$rel_path" ] && continue
-            if [[ "$rel_path" == /* || "$rel_path" == -* || "$rel_path" == *..* ]]; then
+            if [[ "$rel_path" == /* || "$rel_path" == -* || "$rel_path" == ".." || "$rel_path" == ../* || "$rel_path" == */../* || "$rel_path" == */.. || "$rel_path" == *$'\n'* || "$rel_path" == *$'\r'* ]]; then
               echo "Invalid path in include-files: ${rel_path}" >&2
               exit 1
             fi
-            if [ -f "$rel_path" ]; then
+            if [ -e "$rel_path" ] || [ -L "$rel_path" ]; then
+              if [ -L "$rel_path" ]; then
+                echo "Refusing symlink in include-files: ${rel_path}" >&2
+                exit 1
+              fi
+              if [ ! -f "$rel_path" ]; then
+                echo "Include file is not a regular file: ${rel_path}" >&2
+                exit 1
+              fi
+              if ! check_confined "." "$rel_path"; then
+                echo "Include file resolves outside working directory: ${rel_path}" >&2
+                exit 1
+              fi
               item_name="$(basename "$rel_path")"
               if [ -e "${stage_dir}/${item_name}" ]; then
                 echo "Include file basename collides with an existing archive entry: ${item_name}" >&2
                 exit 1
               fi
-              cp "$rel_path" "${stage_dir}/${item_name}"
+              cp -P -- "$rel_path" "${stage_dir}/${item_name}"
               archive_items+=("$item_name")
             else
               echo "Skipping missing include file: ${rel_path}"
@@ -438,14 +480,26 @@ jobs:
           done < <(printf '%s\n' "$INCLUDE_FILES" | tr ',\t ' '\n' | sed -e '/^[[:space:]]*$/d')
 
           archive_name="${BINARY_NAME}_${VERSION}_${TARGET_OS}_${TARGET_ARCH}.tar.gz"
-          # Disable macOS AppleDouble (._*) entries in tarballs created by bsdtar.
-          COPYFILE_DISABLE=1 tar -C "$stage_dir" -czf "${dist_dir}/${archive_name}" "${archive_items[@]}"
+          if ! [[ "$archive_name" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*\.tar\.gz$ ]]; then
+            echo "Generated archive name contains unsafe characters: ${archive_name}" >&2
+            exit 1
+          fi
+
+          if [ "$TARGET_OS" = "darwin" ]; then
+            # Disable macOS AppleDouble (._*) entries and strip runner ownership metadata.
+            COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --uname "" --gname "" -C "$stage_dir" -czf "${dist_dir}/${archive_name}" "${archive_items[@]}"
+          else
+            # Strip runner ownership metadata for reproducible archives.
+            tar --owner=0 --group=0 --numeric-owner -C "$stage_dir" -czf "${dist_dir}/${archive_name}" "${archive_items[@]}"
+          fi
+
+          echo "archive-name=${archive_name}" >> "$GITHUB_OUTPUT"
           echo "Created archive: ${dist_dir}/${archive_name}"
       - name: Upload archive
         uses: actions/upload-artifact@v7.0.2
         with:
           name: release-asset-${{ matrix.target.os }}-${{ matrix.target.arch }}
-          path: ${{ runner.temp }}/dist/*.tar.gz
+          path: ${{ runner.temp }}/dist/${{ steps.package.outputs.archive-name }}
           retention-days: 1
           if-no-files-found: error
 
@@ -468,25 +522,86 @@ jobs:
           merge-multiple: true # place all archives flat in one directory
       - name: Generate checksums
         env:
+          TARGETS_JSON: ${{ needs.prepare.outputs.targets }}
           EXPECTED_COUNT: ${{ needs.prepare.outputs.target-count }}
         run: |
           set -euo pipefail
           assets_dir="${RUNNER_TEMP}/release-assets"
           cd "$assets_dir"
-          shopt -s nullglob
-          archives=(*.tar.gz)
-          if [ "${#archives[@]}" -ne "$EXPECTED_COUNT" ]; then
-            echo "Expected ${EXPECTED_COUNT} archive(s), found ${#archives[@]}" >&2
+          shopt -s nullglob dotglob
+          entries=(*)
+          if [ "${#entries[@]}" -ne "$EXPECTED_COUNT" ]; then
+            echo "Expected exactly ${EXPECTED_COUNT} downloaded file(s), found ${#entries[@]}" >&2
+            printf 'Entries: %s\n' "${entries[*]}" >&2
             exit 1
           fi
+
+          archives=()
+          for entry in "${entries[@]}"; do
+            if [ -L "$entry" ] || [ ! -f "$entry" ]; then
+              echo "Unexpected non-regular entry or symlink in release assets: ${entry}" >&2
+              exit 1
+            fi
+            if ! [[ "$entry" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*\.tar\.gz$ ]]; then
+              echo "Unexpected release asset filename: ${entry}" >&2
+              exit 1
+            fi
+            archives+=("$entry")
+          done
+
+          # Verify every expected <os>_<arch> suffix is present exactly once and all share one <binary>_<version> prefix.
+          expected_suffixes="$(printf '%s' "$TARGETS_JSON" | jq -r '.[] | "_\(.os)_\(.arch).tar.gz"' | LC_ALL=C sort)"
+          actual_suffixes=""
+          common_prefix=""
+          for archive in "${archives[@]}"; do
+            matched_suffix=""
+            while IFS= read -r suffix; do
+              [ -z "$suffix" ] && continue
+              if [[ "$archive" == *"$suffix" ]]; then
+                matched_suffix="$suffix"
+                break
+              fi
+            done <<< "$expected_suffixes"
+            if [ -z "$matched_suffix" ]; then
+              echo "Archive '${archive}' does not match any expected target suffix" >&2
+              exit 1
+            fi
+            prefix="${archive%"$matched_suffix"}"
+            if [ -z "$prefix" ]; then
+              echo "Archive '${archive}' has empty binary/version prefix" >&2
+              exit 1
+            fi
+            if [ -z "$common_prefix" ]; then
+              common_prefix="$prefix"
+            elif [ "$prefix" != "$common_prefix" ]; then
+              echo "Archive prefix mismatch: '${prefix}' != '${common_prefix}'" >&2
+              exit 1
+            fi
+            actual_suffixes="${actual_suffixes}${matched_suffix}"$'\n'
+          done
+          actual_suffixes="$(printf '%s' "$actual_suffixes" | LC_ALL=C sort)"
+          if [ "$actual_suffixes" != "$expected_suffixes" ]; then
+            echo "Downloaded archive target set does not match expected targets" >&2
+            printf 'Expected:\n%s\nActual:\n%s\n' "$expected_suffixes" "$actual_suffixes" >&2
+            exit 1
+          fi
+
           mapfile -t sorted_archives < <(LC_ALL=C printf '%s\n' "${archives[@]}" | sort)
-          LC_ALL=C sha256sum "${sorted_archives[@]}" > checksums.txt
+          install -m 0644 /dev/null checksums.txt
+          LC_ALL=C sha256sum -- "${sorted_archives[@]}" > checksums.txt
+          checksum_lines="$(wc -l < checksums.txt | tr -d ' ')"
+          if [ "$checksum_lines" -ne "$EXPECTED_COUNT" ]; then
+            echo "Expected ${EXPECTED_COUNT} line(s) in checksums.txt, got ${checksum_lines}" >&2
+            exit 1
+          fi
           cat checksums.txt
       - name: Create GitHub release
         if: ${{ !inputs.dry-run }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
+          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_COUNT: ${{ needs.prepare.outputs.target-count }}
           TAG_NAME: ${{ needs.prepare.outputs.tag-name }}
           GENERATE_NOTES: ${{ inputs.generate-notes }}
           DRAFT: ${{ inputs.draft }}
@@ -494,10 +609,48 @@ jobs:
         run: |
           set -euo pipefail
           assets_dir="${RUNNER_TEMP}/release-assets"
-          shopt -s nullglob
-          assets=("${assets_dir}"/*.tar.gz)
-          if [ "${#assets[@]}" -eq 0 ] || [ ! -f "${assets_dir}/checksums.txt" ]; then
-            echo "Release assets or checksums.txt missing in ${assets_dir}" >&2
+          shopt -s nullglob dotglob
+          all_entries=("${assets_dir}"/*)
+          expected_total=$((EXPECTED_COUNT + 1))
+          if [ "${#all_entries[@]}" -ne "$expected_total" ] || [ -L "${assets_dir}/checksums.txt" ] || [ ! -f "${assets_dir}/checksums.txt" ]; then
+            echo "Release assets directory state mismatch in ${assets_dir}" >&2
+            exit 1
+          fi
+
+          assets=()
+          for entry in "${all_entries[@]}"; do
+            if [ "$(basename "$entry")" = "checksums.txt" ]; then
+              continue
+            fi
+            if [ -L "$entry" ] || [ ! -f "$entry" ]; then
+              echo "Unexpected non-regular entry or symlink: ${entry}" >&2
+              exit 1
+            fi
+            assets+=("$entry")
+          done
+          if [ "${#assets[@]}" -ne "$EXPECTED_COUNT" ]; then
+            echo "Expected ${EXPECTED_COUNT} archive(s) to upload, found ${#assets[@]}" >&2
+            exit 1
+          fi
+
+          # Verify the remote tag still points to the exact commit built in this workflow run (anti-TOCTOU).
+          tag_ref_json="$(gh api "repos/${REPOSITORY}/git/ref/tags/${TAG_NAME}")"
+          obj_type="$(printf '%s' "$tag_ref_json" | jq -r '.object.type')"
+          obj_sha="$(printf '%s' "$tag_ref_json" | jq -r '.object.sha')"
+          if ! [[ "$obj_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Unexpected tag object SHA '${obj_sha}' for '${TAG_NAME}'" >&2
+            exit 1
+          fi
+          if [ "$obj_type" = "tag" ]; then
+            resolved_sha="$(gh api "repos/${REPOSITORY}/git/tags/${obj_sha}" --jq '.object.sha')"
+          elif [ "$obj_type" = "commit" ]; then
+            resolved_sha="$obj_sha"
+          else
+            echo "Unexpected tag object type '${obj_type}' for '${TAG_NAME}'" >&2
+            exit 1
+          fi
+          if ! [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$resolved_sha" =~ ^[0-9a-f]{40}$ ]] || [ "$resolved_sha" != "$EXPECTED_SHA" ]; then
+            echo "Tag '${TAG_NAME}' resolves to '${resolved_sha}', expected build commit '${EXPECTED_SHA}'" >&2
             exit 1
           fi
 

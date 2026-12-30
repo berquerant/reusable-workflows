@@ -66,4 +66,8 @@ Requires `contents: write` on the caller job (the `build` job runs with `content
 
 - Uses the pre-installed first-party GitHub CLI (`gh release create --verify-tag`) instead of third-party release actions.
 - Builds run with `contents: read`, `cache: false`, and `--locked`; only the checkout-free `release` job holds `contents: write`.
-- Call this workflow only from protected release tag pushes (`v*`) and pass the `environment` input when enforcing GitHub Deployment Environment protection rules.
+- Before publishing, the `release` job verifies that downloaded archives match the exact expected target set and binary/version prefix (no symlinks or extra files) and that the remote tag resolves to `github.sha` (anti-TOCTOU).
+- `include-files` rejects symlinks and files resolving outside `working-directory`, and archives strip runner ownership metadata (`--owner=0 --group=0 --numeric-owner` on Linux; `--uid 0 --gid 0 --uname "" --gname ""` and `COPYFILE_DISABLE=1` on macOS).
+- Pass only trusted, static values for all inputs (`os`, `arch`, `exclude`, `binary-name`, `working-directory`, `mise-install-args`, `include-files`, `tag-name`).
+- Note that `dry-run: true` skips `gh release create` but the `release` job still receives `contents: write` because GitHub Actions cannot make job `permissions:` conditional on inputs.
+- Call this workflow only from protected release tag pushes (`v*`) so `github.sha` matches the tagged commit, and pass the `environment` input when enforcing GitHub Deployment Environment protection rules.
