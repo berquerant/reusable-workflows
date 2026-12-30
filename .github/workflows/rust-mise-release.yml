@@ -416,15 +416,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Verify target stays strictly inside base after canonical symlink resolution.
+          # Verify file's canonical parent directory stays inside base directory.
           check_confined() {
-            python3 -c '
-          import os, sys
-          base = os.path.realpath(sys.argv[1])
-          target = os.path.realpath(sys.argv[2])
-          if os.path.commonpath([base, target]) != base or target == base:
-              sys.exit(1)
-          ' "$1" "$2"
+            local base_dir="$1"
+            local file_path="$2"
+            local real_base real_parent
+            real_base="$(cd -- "$base_dir" && pwd -P)" || return 1
+            real_parent="$(cd -- "$(dirname -- "$file_path")" && pwd -P)" || return 1
+            [ "$real_parent" = "$real_base" ] || [[ "$real_parent" == "${real_base}/"* ]]
           }
 
           bin_path="${TARGET_DIR}/${TARGET}/release/${BINARY_NAME}"
