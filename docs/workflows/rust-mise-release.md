@@ -11,7 +11,7 @@ jobs:
   release:
     permissions:
       contents: write # create GitHub releases and upload release assets
-    uses: berquerant/reusable-workflows/.github/workflows/rust-mise-release.yml@v0.15.0
+    uses: berquerant/reusable-workflows/.github/workflows/rust-mise-release.yml@v0.16.0
     with:
       os: "darwin"
       arch: "arm64"

@@ -29,7 +29,7 @@ See [Composite Actions](actions/README.md) for `setup-go`, `setup-rust`, `shellc
 
 ## Security Notes for Callers
 
-- **Pin references**: Pin workflow references to a specific release tag (e.g. `@v0.12.0`) or full commit SHA. When calling `sync-generated-pr.yml` with `app-private-key`, prefer pinning to a full commit SHA because `gh actions-lock` does not lock reusable workflow calls.
+- **Pin references**: Pin workflow references to a specific release tag (e.g. `@v0.16.0`) or full commit SHA. When calling `sync-generated-pr.yml` with `app-private-key`, prefer pinning to a full commit SHA because `gh actions-lock` does not lock reusable workflow calls.
 - **Avoid `pull_request_target`**: Never call these workflows from `pull_request_target` or pass untrusted user inputs (such as `workflow_dispatch` inputs or PR titles/bodies) into `*-command` inputs.
 - **Restrict release and sync triggers**: Only call `goreleaser-release.yml`, `goreleaser-mise-release.yml`, `rust-release.yml`, `rust-mise-release.yml`, and `helm-chart-release.yml` from protected branch pushes (`main`) or release tag pushes (`v*`), call `sync-generated-pr.yml` only from `schedule` or `workflow_dispatch` on the default branch, and pass the `environment` input when enforcing GitHub Deployment Environment protection rules.
 - **Pin tool versions**: Default external tool versions (`goreleaser-version`, `helm-version`, `cargo-audit-version`, `extension-version`) are pinned to concrete versions; avoid overriding them with floating tags such as `latest` in release workflows.
