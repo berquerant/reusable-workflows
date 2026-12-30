@@ -33,6 +33,10 @@ on:
         description: Linux C library target (musl or gnu)
         type: string
         default: musl
+      macos-runner:
+        description: GitHub-hosted macOS runner label for darwin builds (macos-latest, macos-26, or macos-15)
+        type: string
+        default: macos-latest
       include-files:
         description: Optional comma-, space-, or newline-separated relative files under working-directory to include in each archive if present
         type: string
@@ -94,6 +98,7 @@ jobs:
           INPUT_TOOLCHAIN: ${{ inputs.toolchain }}
           INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
           INPUT_LINUX_LIBC: ${{ inputs.linux-libc }}
+          INPUT_MACOS_RUNNER: ${{ inputs.macos-runner }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
           INPUT_TAG_NAME: ${{ inputs.tag-name }}
           INPUT_BINARY_NAME: ${{ inputs.binary-name }}
@@ -106,6 +111,14 @@ jobs:
             musl|gnu) ;;
             *)
               echo "Invalid linux-libc: ${INPUT_LINUX_LIBC} (expected: musl or gnu)" >&2
+              exit 1
+              ;;
+          esac
+
+          case "$INPUT_MACOS_RUNNER" in
+            macos-latest|macos-26|macos-15) ;;
+            *)
+              echo "Invalid macos-runner: ${INPUT_MACOS_RUNNER} (expected: macos-latest, macos-26, or macos-15)" >&2
               exit 1
               ;;
           esac
@@ -258,12 +271,12 @@ jobs:
                   target="aarch64-unknown-linux-${INPUT_LINUX_LIBC}"
                   ;;
                 darwin/amd64)
-                  # Cross-compile x86_64-apple-darwin on Apple Silicon macos-15 runner.
-                  runner="macos-15"
+                  # Cross-compile x86_64-apple-darwin on Apple Silicon macOS runner.
+                  runner="$INPUT_MACOS_RUNNER"
                   target="x86_64-apple-darwin"
                   ;;
                 darwin/arm64)
-                  runner="macos-15"
+                  runner="$INPUT_MACOS_RUNNER"
                   target="aarch64-apple-darwin"
                   ;;
                 *)

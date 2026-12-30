@@ -28,6 +28,7 @@ jobs:
 | `working-directory` | `string` | no | `.` | Working directory containing `Cargo.toml` |
 | `mise-install-args` | `string` | no | `rust` | Arguments passed to `jdx/mise-action` `install_args` (defaults to `rust` so non-Rust tools are skipped) |
 | `linux-libc` | `string` | no | `musl` | Linux C library target (`musl` or `gnu`) |
+| `macos-runner` | `string` | no | `macos-latest` | GitHub-hosted macOS runner label for `darwin` builds (`macos-latest`, `macos-26`, or `macos-15`) |
 | `include-files` | `string` | no | `LICENSE README.md` | Relative files under `working-directory` to include in each archive if present |
 | `verify-version` | `boolean` | no | `true` | Verify `Cargo.toml` package version matches `tag-name` (leading `v` stripped) |
 | `tag-name` | `string` | no | `""` | Release tag name (defaults to `GITHUB_REF_NAME` when empty) |
@@ -45,8 +46,8 @@ jobs:
 | :--- | :--- | :--- | :--- |
 | `linux` | `amd64` | `ubuntu-24.04` | `x86_64-unknown-linux-<linux-libc>` |
 | `linux` | `arm64` | `ubuntu-24.04-arm` | `aarch64-unknown-linux-<linux-libc>` |
-| `darwin` | `amd64` | `macos-15` (cross-compiled) | `x86_64-apple-darwin` |
-| `darwin` | `arm64` | `macos-15` | `aarch64-apple-darwin` |
+| `darwin` | `amd64` | `<macos-runner>` (default `macos-latest`, cross-compiled) | `x86_64-apple-darwin` |
+| `darwin` | `arm64` | `<macos-runner>` (default `macos-latest`) | `aarch64-apple-darwin` |
 
 ## Release Assets
 
@@ -68,6 +69,6 @@ Requires `contents: write` on the caller job (the `build` job runs with `content
 - Builds run with `contents: read`, `cache: false`, and `--locked`; only the checkout-free `release` job holds `contents: write`.
 - Before publishing, the `release` job verifies that downloaded archives match the exact expected target set and binary/version prefix (no symlinks or extra files) and that the remote tag resolves to `github.sha` (anti-TOCTOU).
 - `include-files` rejects symlinks and files resolving outside `working-directory`, and archives strip runner ownership metadata (`--owner=0 --group=0 --numeric-owner` on Linux; `--uid 0 --gid 0 --uname "" --gname ""` and `COPYFILE_DISABLE=1` on macOS).
-- Pass only trusted, static values for all inputs (`os`, `arch`, `exclude`, `binary-name`, `working-directory`, `mise-install-args`, `include-files`, `tag-name`).
+- Pass only trusted, static values for all inputs (`os`, `arch`, `exclude`, `binary-name`, `working-directory`, `mise-install-args`, `macos-runner`, `include-files`, `tag-name`).
 - Note that `dry-run: true` skips `gh release create` but the `release` job still receives `contents: write` because GitHub Actions cannot make job `permissions:` conditional on inputs.
 - Call this workflow only from protected release tag pushes (`v*`) so `github.sha` matches the tagged commit, and pass the `environment` input when enforcing GitHub Deployment Environment protection rules.
