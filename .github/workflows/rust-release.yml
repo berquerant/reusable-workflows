@@ -1,0 +1,539 @@
+name: rust-release
+
+permissions: {}
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: Comma-, space-, or newline-separated target OS list (linux, darwin/macos)
+        type: string
+        default: "linux darwin"
+      arch:
+        description: Comma-, space-, or newline-separated target architecture list (amd64/x86_64, arm64/aarch64)
+        type: string
+        default: "amd64 arm64"
+      exclude:
+        description: Optional comma-, space-, or newline-separated os/arch pairs to exclude (e.g. "darwin/amd64")
+        type: string
+        default: ""
+      binary-name:
+        description: Binary target name to build (auto-detected when the workspace has a single binary)
+        type: string
+        default: ""
+      working-directory:
+        description: Working directory containing Cargo.toml
+        type: string
+        default: "."
+      toolchain:
+        description: Rust toolchain to install via rustup
+        type: string
+        default: stable
+      linux-libc:
+        description: Linux C library target (musl or gnu)
+        type: string
+        default: musl
+      include-files:
+        description: Optional comma-, space-, or newline-separated relative files under working-directory to include in each archive if present
+        type: string
+        default: "LICENSE README.md"
+      verify-version:
+        description: Whether to verify Cargo.toml package version matches tag-name (with optional leading v stripped)
+        type: boolean
+        default: true
+      tag-name:
+        description: Release tag name (defaults to GITHUB_REF_NAME when empty)
+        type: string
+        default: ""
+      generate-notes:
+        description: Whether to pass --generate-notes to gh release create
+        type: boolean
+        default: true
+      draft:
+        description: Whether to create the GitHub Release as a draft
+        type: boolean
+        default: false
+      prerelease:
+        description: Prerelease mode (auto marks tags containing '-' as prerelease, true, or false)
+        type: string
+        default: auto
+      dry-run:
+        description: Build archives and checksums.txt without creating the GitHub Release
+        type: boolean
+        default: false
+      submodules:
+        description: Whether to checkout git submodules
+        type: boolean
+        default: false
+      environment:
+        description: Optional GitHub Deployment Environment name for release protection rules
+        type: string
+        default: ""
+      timeout-minutes:
+        description: Build job timeout in minutes
+        type: number
+        default: 20
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {} # only validates inputs and builds matrix JSON; no token permissions needed
+    outputs:
+      targets: ${{ steps.build-matrix.outputs.targets }}
+      target-count: ${{ steps.build-matrix.outputs.target-count }}
+      tag-name: ${{ steps.build-matrix.outputs.tag-name }}
+    steps:
+      - name: Build target matrix
+        id: build-matrix
+        env:
+          INPUT_OS: ${{ inputs.os }}
+          INPUT_ARCH: ${{ inputs.arch }}
+          INPUT_EXCLUDE: ${{ inputs.exclude }}
+          INPUT_LINUX_LIBC: ${{ inputs.linux-libc }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_TAG_NAME: ${{ inputs.tag-name }}
+          INPUT_BINARY_NAME: ${{ inputs.binary-name }}
+          INPUT_INCLUDE_FILES: ${{ inputs.include-files }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          case "$INPUT_LINUX_LIBC" in
+            musl|gnu) ;;
+            *)
+              echo "Invalid linux-libc: ${INPUT_LINUX_LIBC} (expected: musl or gnu)" >&2
+              exit 1
+              ;;
+          esac
+
+          case "$INPUT_PRERELEASE" in
+            auto|true|false) ;;
+            *)
+              echo "Invalid prerelease: ${INPUT_PRERELEASE} (expected: auto, true, or false)" >&2
+              exit 1
+              ;;
+          esac
+
+          if [ -n "$INPUT_BINARY_NAME" ] && ! [[ "$INPUT_BINARY_NAME" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "Invalid binary-name: ${INPUT_BINARY_NAME}" >&2
+            exit 1
+          fi
+
+          tag_name="${INPUT_TAG_NAME:-${GITHUB_REF_NAME}}"
+          if [ -z "$tag_name" ] || [[ "$tag_name" == -* ]] || [[ "$tag_name" == *$'\n'* || "$tag_name" == *$'\r'* ]]; then
+            echo "Invalid or empty tag-name: ${tag_name}" >&2
+            exit 1
+          fi
+
+          normalize_os() {
+            case "$1" in
+              linux) echo "linux" ;;
+              darwin|macos) echo "darwin" ;;
+              *)
+                echo "Unsupported os: $1 (expected: linux, darwin, or macos)" >&2
+                exit 1
+                ;;
+            esac
+          }
+
+          normalize_arch() {
+            case "$1" in
+              amd64|x86_64) echo "amd64" ;;
+              arm64|aarch64) echo "arm64" ;;
+              *)
+                echo "Unsupported arch: $1 (expected: amd64/x86_64 or arm64/aarch64)" >&2
+                exit 1
+                ;;
+            esac
+          }
+
+          split_tokens() {
+            printf '%s\n' "$1" | tr ',\t ' '\n' | sed -e '/^[[:space:]]*$/d'
+          }
+
+          # Validate include-files tokens early before starting platform runners.
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            if [[ "$file" == /* || "$file" == -* || "$file" == *..* ]]; then
+              echo "Invalid path in include-files: ${file}" >&2
+              exit 1
+            fi
+          done < <(split_tokens "$INPUT_INCLUDE_FILES")
+
+          os_list=()
+          while IFS= read -r token; do
+            [ -z "$token" ] && continue
+            os_val="$(normalize_os "$token")"
+            found=false
+            for existing in "${os_list[@]}"; do
+              if [ "$existing" = "$os_val" ]; then
+                found=true
+                break
+              fi
+            done
+            if [ "$found" = "false" ]; then
+              os_list+=("$os_val")
+            fi
+          done < <(split_tokens "$INPUT_OS")
+
+          if [ "${#os_list[@]}" -eq 0 ]; then
+            echo "os must specify at least one target OS" >&2
+            exit 1
+          fi
+
+          arch_list=()
+          while IFS= read -r token; do
+            [ -z "$token" ] && continue
+            arch_val="$(normalize_arch "$token")"
+            found=false
+            for existing in "${arch_list[@]}"; do
+              if [ "$existing" = "$arch_val" ]; then
+                found=true
+                break
+              fi
+            done
+            if [ "$found" = "false" ]; then
+              arch_list+=("$arch_val")
+            fi
+          done < <(split_tokens "$INPUT_ARCH")
+
+          if [ "${#arch_list[@]}" -eq 0 ]; then
+            echo "arch must specify at least one target architecture" >&2
+            exit 1
+          fi
+
+          exclude_list=()
+          while IFS= read -r token; do
+            [ -z "$token" ] && continue
+            if [[ "$token" != */* ]]; then
+              echo "Invalid exclude entry: ${token} (expected: <os>/<arch>)" >&2
+              exit 1
+            fi
+            ex_os="$(normalize_os "${token%%/*}")"
+            ex_arch_raw="${token#*/}"
+            if [[ "$ex_arch_raw" == */* ]]; then
+              echo "Invalid exclude entry: ${token} (expected: <os>/<arch>)" >&2
+              exit 1
+            fi
+            ex_arch="$(normalize_arch "$ex_arch_raw")"
+            exclude_list+=("${ex_os}/${ex_arch}")
+          done < <(split_tokens "$INPUT_EXCLUDE")
+
+          targets='[]'
+          for os_val in "${os_list[@]}"; do
+            for arch_val in "${arch_list[@]}"; do
+              pair="${os_val}/${arch_val}"
+              excluded=false
+              for ex in "${exclude_list[@]}"; do
+                if [ "$ex" = "$pair" ]; then
+                  excluded=true
+                  break
+                fi
+              done
+              if [ "$excluded" = "true" ]; then
+                continue
+              fi
+
+              case "$pair" in
+                linux/amd64)
+                  runner="ubuntu-24.04"
+                  target="x86_64-unknown-linux-${INPUT_LINUX_LIBC}"
+                  ;;
+                linux/arm64)
+                  runner="ubuntu-24.04-arm"
+                  target="aarch64-unknown-linux-${INPUT_LINUX_LIBC}"
+                  ;;
+                darwin/amd64)
+                  # Cross-compile x86_64-apple-darwin on Apple Silicon macos-15 runner.
+                  runner="macos-15"
+                  target="x86_64-apple-darwin"
+                  ;;
+                darwin/arm64)
+                  runner="macos-15"
+                  target="aarch64-apple-darwin"
+                  ;;
+                *)
+                  echo "Unsupported os/arch combination: ${pair}" >&2
+                  exit 1
+                  ;;
+              esac
+
+              targets="$(jq -c \
+                --arg os "$os_val" \
+                --arg arch "$arch_val" \
+                --arg runner "$runner" \
+                --arg target "$target" \
+                '. + [{os: $os, arch: $arch, runner: $runner, target: $target}]' <<< "$targets")"
+            done
+          done
+
+          target_count="$(jq 'length' <<< "$targets")"
+          if [ "$target_count" -eq 0 ]; then
+            echo "No build targets remain after applying exclude rules" >&2
+            exit 1
+          fi
+
+          {
+            echo "targets=${targets}"
+            echo "target-count=${target_count}"
+            echo "tag-name=${tag_name}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Prepared ${target_count} target(s) for ${tag_name}: ${targets}"
+
+  build:
+    name: Build (${{ matrix.target.os }}/${{ matrix.target.arch }})
+    needs: prepare
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read # checkout repository to build release binary without write credentials
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJson(needs.prepare.outputs.targets) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: ${{ inputs.submodules }} # enable when build depends on git submodules
+          persist-credentials: false
+      - name: Set up Rust
+        env:
+          TOOLCHAIN: ${{ inputs.toolchain }}
+          TARGET: ${{ matrix.target.target }}
+        run: |
+          set -euo pipefail
+          rustup set profile minimal
+          rustup install "$TOOLCHAIN"
+          rustup default "$TOOLCHAIN"
+          rustup target add "$TARGET"
+      - name: Install musl tools
+        if: matrix.target.os == 'linux' && inputs.linux-libc == 'musl'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+      - name: Resolve package metadata and verify version
+        id: metadata
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          INPUT_BINARY_NAME: ${{ inputs.binary-name }}
+          VERIFY_VERSION: ${{ inputs.verify-version }}
+          TAG_NAME: ${{ needs.prepare.outputs.tag-name }}
+        run: |
+          set -euo pipefail
+          meta_json="$(cargo metadata --no-deps --format-version 1)"
+          target_dir="$(printf '%s' "$meta_json" | jq -r '.target_directory')"
+
+          if [ -n "$INPUT_BINARY_NAME" ]; then
+            matches="$(printf '%s' "$meta_json" | jq -c --arg bin "$INPUT_BINARY_NAME" \
+              '[.packages[] | . as $pkg | .targets[] | select((.kind | index("bin")) != null and .name == $bin) | {name: .name, version: $pkg.version}]')"
+            match_count="$(printf '%s' "$matches" | jq 'length')"
+            if [ "$match_count" -ne 1 ]; then
+              echo "Expected exactly 1 binary target named '${INPUT_BINARY_NAME}', found ${match_count}" >&2
+              exit 1
+            fi
+          else
+            matches="$(printf '%s' "$meta_json" | jq -c \
+              '[.packages[] | . as $pkg | .targets[] | select((.kind | index("bin")) != null) | {name: .name, version: $pkg.version}]')"
+            match_count="$(printf '%s' "$matches" | jq 'length')"
+            if [ "$match_count" -ne 1 ]; then
+              echo "Found ${match_count} binary targets; specify binary-name explicitly" >&2
+              exit 1
+            fi
+          fi
+
+          binary_name="$(printf '%s' "$matches" | jq -r '.[0].name')"
+          version="$(printf '%s' "$matches" | jq -r '.[0].version')"
+
+          if ! [[ "$binary_name" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "Resolved binary name contains unsafe characters: ${binary_name}" >&2
+            exit 1
+          fi
+          if ! [[ "$version" =~ ^[A-Za-z0-9._+-]+$ ]]; then
+            echo "Resolved package version contains unsafe characters: ${version}" >&2
+            exit 1
+          fi
+
+          if [ "$VERIFY_VERSION" = "true" ]; then
+            tag_version="${TAG_NAME#v}"
+            if [ "$tag_version" != "$version" ]; then
+              echo "Cargo.toml version '${version}' does not match tag '${TAG_NAME}' (expected '${tag_version}')" >&2
+              exit 1
+            fi
+          fi
+
+          {
+            echo "binary-name=${binary_name}"
+            echo "version=${version}"
+            echo "target-directory=${target_dir}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Resolved binary=${binary_name}, version=${version}, target_directory=${target_dir}"
+      - name: Build release binary
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          TARGET: ${{ matrix.target.target }}
+          BINARY_NAME: ${{ steps.metadata.outputs.binary-name }}
+        run: |
+          set -euo pipefail
+          # Use explicit case mapping for bash 3.2 compatibility on macOS runners.
+          case "$TARGET" in
+            x86_64-unknown-linux-musl)
+              export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc
+              ;;
+            aarch64-unknown-linux-musl)
+              export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc
+              ;;
+          esac
+          cargo build --release --locked --target "$TARGET" --bin "$BINARY_NAME"
+      - name: Package archive
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          TARGET: ${{ matrix.target.target }}
+          TARGET_OS: ${{ matrix.target.os }}
+          TARGET_ARCH: ${{ matrix.target.arch }}
+          BINARY_NAME: ${{ steps.metadata.outputs.binary-name }}
+          VERSION: ${{ steps.metadata.outputs.version }}
+          TARGET_DIR: ${{ steps.metadata.outputs.target-directory }}
+          INCLUDE_FILES: ${{ inputs.include-files }}
+        run: |
+          set -euo pipefail
+          bin_path="${TARGET_DIR}/${TARGET}/release/${BINARY_NAME}"
+          if [ ! -f "$bin_path" ]; then
+            echo "Built binary not found: ${bin_path}" >&2
+            exit 1
+          fi
+
+          file "$bin_path" || true
+
+          stage_dir="${RUNNER_TEMP}/stage"
+          dist_dir="${RUNNER_TEMP}/dist"
+          rm -rf -- "$stage_dir" "$dist_dir"
+          mkdir -p "$stage_dir" "$dist_dir"
+
+          cp "$bin_path" "${stage_dir}/${BINARY_NAME}"
+          chmod 0755 "${stage_dir}/${BINARY_NAME}"
+
+          archive_items=("$BINARY_NAME")
+          while IFS= read -r rel_path; do
+            [ -z "$rel_path" ] && continue
+            if [[ "$rel_path" == /* || "$rel_path" == -* || "$rel_path" == *..* ]]; then
+              echo "Invalid path in include-files: ${rel_path}" >&2
+              exit 1
+            fi
+            if [ -f "$rel_path" ]; then
+              item_name="$(basename "$rel_path")"
+              if [ -e "${stage_dir}/${item_name}" ]; then
+                echo "Include file basename collides with an existing archive entry: ${item_name}" >&2
+                exit 1
+              fi
+              cp "$rel_path" "${stage_dir}/${item_name}"
+              archive_items+=("$item_name")
+            else
+              echo "Skipping missing include file: ${rel_path}"
+            fi
+          done < <(printf '%s\n' "$INCLUDE_FILES" | tr ',\t ' '\n' | sed -e '/^[[:space:]]*$/d')
+
+          archive_name="${BINARY_NAME}_${VERSION}_${TARGET_OS}_${TARGET_ARCH}.tar.gz"
+          # Disable macOS AppleDouble (._*) entries in tarballs created by bsdtar.
+          COPYFILE_DISABLE=1 tar -C "$stage_dir" -czf "${dist_dir}/${archive_name}" "${archive_items[@]}"
+          echo "Created archive: ${dist_dir}/${archive_name}"
+      - name: Upload archive
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-asset-${{ matrix.target.os }}-${{ matrix.target.arch }}
+          path: ${{ runner.temp }}/dist/*.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs:
+      - prepare
+      - build
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 10
+    permissions:
+      contents: write # create GitHub releases and upload release assets
+    steps:
+      - name: Download release assets
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: release-asset-*
+          path: ${{ runner.temp }}/release-assets
+          merge-multiple: true # place all archives flat in one directory
+      - name: Generate checksums
+        env:
+          EXPECTED_COUNT: ${{ needs.prepare.outputs.target-count }}
+        run: |
+          set -euo pipefail
+          assets_dir="${RUNNER_TEMP}/release-assets"
+          cd "$assets_dir"
+          shopt -s nullglob
+          archives=(*.tar.gz)
+          if [ "${#archives[@]}" -ne "$EXPECTED_COUNT" ]; then
+            echo "Expected ${EXPECTED_COUNT} archive(s), found ${#archives[@]}" >&2
+            exit 1
+          fi
+          mapfile -t sorted_archives < <(LC_ALL=C printf '%s\n' "${archives[@]}" | sort)
+          LC_ALL=C sha256sum "${sorted_archives[@]}" > checksums.txt
+          cat checksums.txt
+      - name: Create GitHub release
+        if: ${{ !inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          TAG_NAME: ${{ needs.prepare.outputs.tag-name }}
+          GENERATE_NOTES: ${{ inputs.generate-notes }}
+          DRAFT: ${{ inputs.draft }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          assets_dir="${RUNNER_TEMP}/release-assets"
+          shopt -s nullglob
+          assets=("${assets_dir}"/*.tar.gz)
+          if [ "${#assets[@]}" -eq 0 ] || [ ! -f "${assets_dir}/checksums.txt" ]; then
+            echo "Release assets or checksums.txt missing in ${assets_dir}" >&2
+            exit 1
+          fi
+
+          gh_args=(
+            release create "$TAG_NAME"
+            --repo "$REPOSITORY"
+            --title "$TAG_NAME"
+            --verify-tag
+          )
+          if [ "$GENERATE_NOTES" = "true" ]; then
+            gh_args+=(--generate-notes)
+          fi
+          if [ "$DRAFT" = "true" ]; then
+            gh_args+=(--draft)
+          fi
+          case "$PRERELEASE" in
+            auto)
+              if [[ "$TAG_NAME" == *-* ]]; then
+                gh_args+=(--prerelease)
+              fi
+              ;;
+            true)
+              gh_args+=(--prerelease)
+              ;;
+            false) ;;
+            *)
+              echo "Invalid prerelease: ${PRERELEASE}" >&2
+              exit 1
+              ;;
+          esac
+
+          gh "${gh_args[@]}" "${assets[@]}" "${assets_dir}/checksums.txt"
+      - name: Report dry-run summary
+        if: ${{ inputs.dry-run }}
+        env:
+          TAG_NAME: ${{ needs.prepare.outputs.tag-name }}
+        run: |
+          set -euo pipefail
+          echo "Dry run enabled; skipping GitHub Release creation for ${TAG_NAME}."
+          ls -lh "${RUNNER_TEMP}/release-assets"

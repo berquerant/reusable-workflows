@@ -14,6 +14,8 @@
 | [`go-mise-ci.yml`](workflows/go-mise-ci.md) | Runs Go `lint`, `test`, `build`, and `govulncheck` with `jdx/mise-action` |
 | [`rust-ci.yml`](workflows/rust-ci.md) | Runs Rust `lint`, `test`, `build`, and `cargo audit` with `Swatinem/rust-cache` |
 | [`rust-mise-ci.yml`](workflows/rust-mise-ci.md) | Runs Rust `lint`, `test`, `build`, and `cargo audit` with `jdx/mise-action` and `Swatinem/rust-cache` |
+| [`rust-release.yml`](workflows/rust-release.md) | Builds Rust release binaries for configurable `os`/`arch` and publishes GitHub Releases (`rustup`) |
+| [`rust-mise-release.yml`](workflows/rust-mise-release.md) | Builds Rust release binaries for configurable `os`/`arch` and publishes GitHub Releases (`jdx/mise-action`) |
 | [`python-uv-ci.yml`](workflows/python-uv-ci.md) | Runs Python CI using `astral-sh/setup-uv`, `uv sync`, and configurable checks |
 | [`emacs-ci.yml`](workflows/emacs-ci.md) | Runs Emacs Lisp CI (`batch-byte-compile`, ERT, or custom test command) across Emacs versions |
 
@@ -29,5 +31,5 @@ See [Composite Actions](actions/README.md) for `setup-go`, `setup-rust`, `shellc
 
 - **Pin references**: Pin workflow references to a specific release tag (e.g. `@v0.12.0`) or full commit SHA. When calling `sync-generated-pr.yml` with `app-private-key`, prefer pinning to a full commit SHA because `gh actions-lock` does not lock reusable workflow calls.
 - **Avoid `pull_request_target`**: Never call these workflows from `pull_request_target` or pass untrusted user inputs (such as `workflow_dispatch` inputs or PR titles/bodies) into `*-command` inputs.
-- **Restrict release and sync triggers**: Only call `goreleaser-release.yml`, `goreleaser-mise-release.yml`, and `helm-chart-release.yml` from protected branch pushes (`main`) or release tag pushes (`v*`), call `sync-generated-pr.yml` only from `schedule` or `workflow_dispatch` on the default branch, and pass the `environment` input when enforcing GitHub Deployment Environment protection rules.
+- **Restrict release and sync triggers**: Only call `goreleaser-release.yml`, `goreleaser-mise-release.yml`, `rust-release.yml`, `rust-mise-release.yml`, and `helm-chart-release.yml` from protected branch pushes (`main`) or release tag pushes (`v*`), call `sync-generated-pr.yml` only from `schedule` or `workflow_dispatch` on the default branch, and pass the `environment` input when enforcing GitHub Deployment Environment protection rules.
 - **Pin tool versions**: Default external tool versions (`goreleaser-version`, `helm-version`, `cargo-audit-version`, `extension-version`) are pinned to concrete versions; avoid overriding them with floating tags such as `latest` in release workflows.
