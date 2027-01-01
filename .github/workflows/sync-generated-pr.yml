@@ -280,7 +280,7 @@ jobs:
         run: go mod download
       - name: Set up mise
         if: inputs.setup == 'mise'
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.8.0
         with:
           cache: false # prevent untrusted PR code from poisoning default-branch Actions cache
       - name: Set up Helm

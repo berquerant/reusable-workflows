@@ -320,7 +320,7 @@ jobs:
           submodules: ${{ inputs.submodules }} # enable when build depends on git submodules
           persist-credentials: false
       - name: Set up mise
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.8.0
         with:
           cache: false # disable cache for clean, reproducible release builds
           install_args: ${{ inputs.mise-install-args }}
