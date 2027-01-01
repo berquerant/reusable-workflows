@@ -7,7 +7,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
     '.github/workflows/ci.yml':
         - 'actions/checkout@v7.0.1'
-        - 'jdx/mise-action@v5.7.0'
+        - 'jdx/mise-action@v5.8.0'
         - 'zizmorcore/zizmor-action@v0.9.2'
     '.github/workflows/emacs-ci.yml':
         - 'actions/checkout@v7.0.1'
@@ -15,15 +15,15 @@ workflows:
     '.github/workflows/go-ci.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
-        - 'berquerant/govulncheck-action@v1.0.4'
+        - 'berquerant/govulncheck-action@v1.0.5'
     '.github/workflows/go-mise-ci.yml':
         - 'actions/checkout@v7.0.1'
-        - 'berquerant/govulncheck-action@v1.0.4'
-        - 'jdx/mise-action@v5.7.0'
+        - 'berquerant/govulncheck-action@v1.0.5'
+        - 'jdx/mise-action@v5.8.0'
     '.github/workflows/goreleaser-mise-release.yml':
         - 'actions/checkout@v7.0.1'
         - 'goreleaser/goreleaser-action@v7.3.0'
-        - 'jdx/mise-action@v5.7.0'
+        - 'jdx/mise-action@v5.8.0'
     '.github/workflows/goreleaser-release.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
@@ -54,13 +54,13 @@ workflows:
     '.github/workflows/rust-mise-ci.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
-        - 'jdx/mise-action@v5.7.0'
+        - 'jdx/mise-action@v5.8.0'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/rust-mise-release.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
         - 'actions/upload-artifact@v7.0.2'
-        - 'jdx/mise-action@v5.7.0'
+        - 'jdx/mise-action@v5.8.0'
     '.github/workflows/rust-release.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
@@ -74,7 +74,7 @@ workflows:
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'azure/setup-helm@v5.1.0'
-        - 'jdx/mise-action@v5.7.0'
+        - 'jdx/mise-action@v5.8.0'
     '.github/workflows/verify-release-tag.yml':
         - 'actions/checkout@v7.0.1'
 dependencies:
@@ -103,9 +103,9 @@ dependencies:
         commit: 'sha1-9000827ccba6bdab643e8b6fd33ac0654aef8333'
         owner_id: 44036562
         repo_id: 192626254
-    'actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e':
-        ref: 'v7.0.0'
-        commit: 'sha1-b7ad1dad31e06c5925ef5d2fc7ad053ef454303e'
+    'actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5':
+        ref: 'v7.1.0'
+        commit: 'sha1-d8cbb8045d7f43706b9177cceb36c1f91a6644d5'
         owner_id: 44036562
         repo_id: 192624594
     'actions/setup-go@v7.1.0':
@@ -133,14 +133,14 @@ dependencies:
         commit: 'sha1-2f5e7bc67f1f9972ab16657bb795f36d8f04de0e'
         owner_id: 6844498
         repo_id: 210310251
-    'berquerant/govulncheck-action@v1.0.4':
-        ref: 'v1.0.4'
-        commit: 'sha1-5510ec82503dd285d97cb3e48e9c5f5c2f5c6773'
+    'berquerant/govulncheck-action@v1.0.5':
+        ref: 'v1.0.5'
+        commit: 'sha1-25a06c9b17c87fe49cb59eeda5b1530ca359a759'
         owner_id: 41062858
         repo_id: 1318472302
         uses:
             - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-            - 'actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e'
+            - 'actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5'
     'berquerant/k8s-object-diff@v0.7.0':
         ref: 'v0.7.0'
         commit: 'sha1-67b7f79d262da2e3b39399111b14a0b998ea2ef7'
@@ -179,9 +179,9 @@ dependencies:
         commit: 'sha1-ea822c7bf1874f08e5a491df991c228edffc3376'
         owner_id: 15859888
         repo_id: 224289715
-    'jdx/mise-action@v5.7.0':
-        ref: 'v5.7.0'
-        commit: 'sha1-c722c743dbd892aaee8cd40b27c07c71f159aa28'
+    'jdx/mise-action@v5.8.0':
+        ref: 'v5.8.0'
+        commit: 'sha1-52c224d3fd1306f28093070a2459b5ad26d3fcf7'
         owner_id: 216188
         repo_id: 738284564
     'purcell/setup-emacs@v8.0':
