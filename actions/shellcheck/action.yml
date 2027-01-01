@@ -31,14 +31,17 @@ runs:
           args+=(-e "$EXCLUDE")
         fi
         if [ -n "$FILES" ]; then
-          # shellcheck disable=SC2086
-          shellcheck "${args[@]}" -- $FILES
+          read -ra targets <<< "$FILES"
+          if [ "${#targets[@]}" -eq 0 ]; then
+            echo "No files specified."
+            exit 0
+          fi
+          shellcheck "${args[@]}" -- "${targets[@]}"
         else
-          targets_raw="$(git ls-files '*.sh')"
-          if [ -z "$targets_raw" ]; then
+          mapfile -d '' -t targets < <(git ls-files -z '*.sh')
+          if [ "${#targets[@]}" -eq 0 ]; then
             echo "No tracked *.sh files found."
             exit 0
           fi
-          mapfile -t targets <<< "$targets_raw"
           shellcheck "${args[@]}" -- "${targets[@]}"
         fi

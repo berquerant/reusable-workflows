@@ -9,6 +9,10 @@ on:
         description: Optional shell command to run before GoReleaser
         type: string
         default: ""
+      mise-install-args:
+        description: Arguments passed to jdx/mise-action install_args in the release job (defaults to go so unrelated tools are skipped)
+        type: string
+        default: go
       version-package:
         description: Optional VERSION_PACKAGE environment variable for GoReleaser
         type: string
@@ -31,8 +35,32 @@ on:
         default: 15
 
 jobs:
+  pre-release:
+    name: Pre-release checks
+    if: inputs.pre-release-command != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read # run pre-release checks without write credentials
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0 # match release checkout depth for tests/checks that inspect history
+          persist-credentials: false
+      - name: Set up mise
+        uses: jdx/mise-action@v5.8.0
+        with:
+          cache: false # disable cache for clean, reproducible release checks
+      - name: Pre-release checks
+        env:
+          PRE_RELEASE_COMMAND: ${{ inputs.pre-release-command }}
+        run: bash -euo pipefail -c "$PRE_RELEASE_COMMAND"
+
   release:
     name: Release
+    needs: pre-release
+    if: ${{ !cancelled() && (needs.pre-release.result == 'success' || needs.pre-release.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
@@ -48,11 +76,7 @@ jobs:
         uses: jdx/mise-action@v5.8.0
         with:
           cache: false # disable cache for clean, reproducible release builds
-      - name: Pre-release checks
-        if: inputs.pre-release-command != ''
-        env:
-          PRE_RELEASE_COMMAND: ${{ inputs.pre-release-command }}
-        run: bash -euo pipefail -c "$PRE_RELEASE_COMMAND"
+          install_args: ${{ inputs.mise-install-args }}
       - name: Set release environment variables
         env:
           INPUT_VERSION_PACKAGE: ${{ inputs.version-package }}

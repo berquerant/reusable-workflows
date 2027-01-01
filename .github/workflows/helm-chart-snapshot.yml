@@ -43,7 +43,7 @@ jobs:
           GENERATE_SCRIPT: ${{ inputs.generate-script }}
         run: |
           set -euo pipefail
-          if [[ -z "$CHART_NAME" || "$CHART_NAME" == */* || "$CHART_NAME" == *..* ]]; then
+          if [[ -z "$CHART_NAME" || "$CHART_NAME" == -* || "$CHART_NAME" == */* || "$CHART_NAME" == *..* || "$CHART_NAME" == *$'\n'* || "$CHART_NAME" == *$'\r'* ]]; then
             echo "Invalid chart-name: ${CHART_NAME}" >&2
             exit 1
           fi
@@ -80,17 +80,16 @@ jobs:
           GENERATE_SCRIPT: ${{ inputs.generate-script }}
         run: |
           set -euo pipefail
-          if [[ -z "$CHART_NAME" || "$CHART_NAME" == */* || "$CHART_NAME" == *..* ]]; then
+          if [[ -z "$CHART_NAME" || "$CHART_NAME" == -* || "$CHART_NAME" == */* || "$CHART_NAME" == *..* || "$CHART_NAME" == *$'\n'* || "$CHART_NAME" == *$'\r'* ]]; then
             echo "Invalid chart-name: ${CHART_NAME}" >&2
             exit 1
           fi
           "$GENERATE_SCRIPT" gen "$CHART_NAME" generated
-          mv "tests/${CHART_NAME}/generated" .
       - name: Upload manifests
         uses: actions/upload-artifact@v7.0.2
         with:
           name: generated-manifests
-          path: generated
+          path: tests/${{ inputs.chart-name }}/generated # upload directly without moving to repo root
           retention-days: 1
 
   test:
@@ -111,27 +110,30 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: Download artifacts
-        uses: actions/download-artifact@v8.0.2
-        with:
-          name: generated-manifests
-          path: generated
-      - name: Move golden
+      - name: Validate chart-name and download target
         env:
           CHART_NAME: ${{ inputs.chart-name }}
         run: |
           set -euo pipefail
-          if [[ -z "$CHART_NAME" || "$CHART_NAME" == */* || "$CHART_NAME" == *..* ]]; then
+          if [[ -z "$CHART_NAME" || "$CHART_NAME" == -* || "$CHART_NAME" == */* || "$CHART_NAME" == *..* || "$CHART_NAME" == *$'\n'* || "$CHART_NAME" == *$'\r'* ]]; then
             echo "Invalid chart-name: ${CHART_NAME}" >&2
             exit 1
           fi
-          mv "tests/${CHART_NAME}/golden" .
+          if [ -e .helm-snapshot-generated ] || [ -L .helm-snapshot-generated ]; then
+            echo "Unexpected existing .helm-snapshot-generated directory in repository root" >&2
+            exit 1
+          fi
+      - name: Download artifacts
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: generated-manifests
+          path: .helm-snapshot-generated # keep inside workspace without colliding with repo-root generated/
       - name: Compare manifests
         id: objdiff
         uses: berquerant/k8s-object-diff@v0.7.0
         with:
-          left: golden/${{ matrix.value }}
-          right: generated/${{ matrix.value }}
+          left: tests/${{ inputs.chart-name }}/golden/${{ matrix.value }}
+          right: .helm-snapshot-generated/${{ matrix.value }}
           fail-on-diff: true
 
   summary:

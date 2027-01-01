@@ -30,7 +30,8 @@ jobs:
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: write # create GitHub releases and update gh-pages via chart-releaser
-      packages: write # push OCI Helm chart packages to GHCR
+    outputs:
+      has-packages: ${{ steps.stage-packages.outputs.has-packages }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -51,6 +52,62 @@ jobs:
           skip_existing: true
         env:
           CR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Stage chart packages
+        id: stage-packages
+        run: |
+          set -euo pipefail
+          if [ ! -d .cr-release-packages ]; then
+            echo "No release packages directory found; skipping OCI push."
+            echo "has-packages=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          stage_dir="${RUNNER_TEMP}/chart-packages"
+          rm -rf -- "$stage_dir"
+          mkdir -p "$stage_dir"
+          count=0
+          while IFS= read -r -d '' package; do
+            if [ -L "$package" ] || [ ! -f "$package" ]; then
+              echo "Refusing non-regular file or symlink in .cr-release-packages: ${package}" >&2
+              exit 1
+            fi
+            cp -P -- "$package" "$stage_dir/"
+            count=$((count + 1))
+          done < <(find .cr-release-packages -maxdepth 1 -type f -name '*.tgz' -print0)
+          if [ "$count" -eq 0 ]; then
+            echo "No *.tgz chart packages found; skipping OCI push."
+            echo "has-packages=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Staged ${count} chart package(s) for OCI push."
+            echo "has-packages=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload chart packages
+        if: steps.stage-packages.outputs.has-packages == 'true'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: helm-chart-packages
+          path: ${{ runner.temp }}/chart-packages/*.tgz
+          retention-days: 1
+          if-no-files-found: error
+
+  push-oci:
+    name: Push OCI charts
+    needs: release
+    if: needs.release.outputs.has-packages == 'true'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      packages: write # push OCI Helm chart packages to GHCR without contents: write
+    steps:
+      - name: Download chart packages
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: helm-chart-packages
+          path: ${{ runner.temp }}/chart-packages
+      - name: Set up Helm
+        uses: azure/setup-helm@v5.1.0
+        with:
+          version: ${{ inputs.helm-version }}
       - name: Login to ghcr
         uses: docker/login-action@v4.8.0
         with:
@@ -63,20 +120,41 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [ ! -d .cr-release-packages ]; then
-            echo "No release packages directory found; skipping OCI push."
-            exit 0
-          fi
+          packages_dir="${RUNNER_TEMP}/chart-packages"
           repo_lower="${REPOSITORY,,}"
           remote_url="${OCI_REGISTRY:-oci://ghcr.io/${repo_lower}/charts}"
-          while IFS= read -r package; do
-            name="$(helm show chart "$package" | yq .name)"
-            version="$(helm show chart "$package" | yq .version)"
+          while [[ "$remote_url" == */ ]]; do
+            remote_url="${remote_url%/}"
+          done
+          if [[ "$remote_url" == *..* ]] || ! [[ "$remote_url" =~ ^oci://ghcr\.io/[A-Za-z0-9._/-]+$ ]]; then
+            echo "Invalid oci-registry (must be oci://ghcr.io/<path>): ${remote_url}" >&2
+            exit 1
+          fi
+          while IFS= read -r -d '' package; do
+            if [ -L "$package" ] || [ ! -f "$package" ]; then
+              echo "Unexpected non-regular entry or symlink: ${package}" >&2
+              exit 1
+            fi
+            chart_meta="$(helm show chart -- "$package")"
+            name="$(printf '%s' "$chart_meta" | yq -r '.name')"
+            version="$(printf '%s' "$chart_meta" | yq -r '.version')"
             if [ -z "$name" ] || [ "$name" = "null" ] || [ -z "$version" ] || [ "$version" = "null" ]; then
               echo "Failed to extract chart name or version from ${package}" >&2
               exit 1
             fi
-            if ! helm pull "${remote_url}/${name}:${version}"; then
-              helm push "$package" "$remote_url"
+            if ! [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || ! [[ "$version" =~ ^[A-Za-z0-9._+-]+$ ]]; then
+              echo "Invalid chart name '${name}' or version '${version}' in ${package}" >&2
+              exit 1
             fi
-          done < <(find .cr-release-packages -type f)
+            show_err=""
+            if show_err="$(helm show chart "${remote_url}/${name}" --version "$version" 2>&1 >/dev/null)"; then
+              echo "Chart ${name}:${version} already exists in ${remote_url}; skipping."
+              continue
+            fi
+            if grep -qiE '(not found|404|manifest unknown|name_unknown)' <<< "$show_err"; then
+              helm push -- "$package" "$remote_url"
+            else
+              echo "Failed to check existing chart ${remote_url}/${name}:${version}: ${show_err}" >&2
+              exit 1
+            fi
+          done < <(find "$packages_dir" -maxdepth 1 -type f -name '*.tgz' -print0)

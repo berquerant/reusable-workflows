@@ -24,7 +24,9 @@ jobs:
 
 ## Security
 
-This workflow holds `contents: write` and `packages: write`. Call it only from protected branches (`main`) or release tags (`v*`).
+- Privilege separation: the `release` job holds `contents: write` only (for `chart-releaser`), stages non-symlink `*.tgz` packages, and passes them via artifact to the checkout-free `push-oci` job, which holds `packages: write` only.
+- `oci-registry` trailing slashes are stripped and validated to match `oci://ghcr.io/<path>` (no `..`). Existing chart detection uses `helm show chart --version` and only pushes on explicit not-found errors.
+- Call this workflow only from protected branches (`main`) or release tags (`v*`).
 
 ## Notes
 

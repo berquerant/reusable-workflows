@@ -36,4 +36,4 @@ Requires `contents: read` on the caller job.
 ## Security Notes
 
 - Pass a full commit SHA (preferred for supply-chain pinning) when calling from release workflows.
-- The reusable workflow checks out with `fetch-depth: 0` and `persist-credentials: false`, and passes all inputs via `env:` to avoid expression injection.
+- The reusable workflow checks out with `fetch-depth: 0` and `persist-credentials: false`, passes all inputs via `env:` to avoid expression injection, rejects empty or invalid `semver-regex` values, rejects `..` / leading `-` or `/` / control characters in `target-branch` and `target-sha`, and terminates git options with `--end-of-options` / `--`.

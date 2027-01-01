@@ -31,6 +31,8 @@ The caller repository is expected to provide:
 - `<generate-script> gen <chart-name> generated`: writes manifests to `tests/<chart-name>/generated/<value>`.
 - `tests/<chart-name>/golden/<value>`: golden snapshots to compare against.
 
+Generated manifests are uploaded directly from `tests/<chart-name>/generated` and downloaded into `.helm-snapshot-generated/` so existing repo-root `generated/` or `golden/` directories are never collided with.
+
 ## Security
 
 `generate-script` is executed as-is on the runner; pass only a trusted, static path.

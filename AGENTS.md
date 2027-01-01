@@ -12,8 +12,8 @@
 - **Checkout safety**: Set `persist-credentials: false` on `actions/checkout`.
 - **Timeouts**: Set explicit `timeout-minutes` on every job.
 - **Concurrency**: Managed at the caller workflow's top level.
-- **Supply-chain integrity**: Keep `uses:` references consistent with `.github/workflows/actions.lock` (via `gh actions-lock`) and verify `.github/workflows/actions.lock` in CI (`gh actions-lock --verify`).
-- **Linting**: Run `mise run lint` (`actionlint`, `ghalint`) before committing workflow changes (`zizmor` runs in CI via `zizmorcore/zizmor-action`).
+- **Supply-chain integrity**: Keep `uses:` references in `.github/workflows/*.yml` as full semver tags consistent with `.github/workflows/actions.lock` (via `gh actions-lock`; GitHub Actions resolves locked commit SHAs from `actions.lock` at runtime), and verify `.github/workflows/actions.lock` in CI (`gh actions-lock --verify`, including `ci.yml`'s daily `schedule`). Keep external `uses:` references in composite actions under `actions/` pinned to 40-character commit SHAs with version comments.
+- **Linting**: Run `mise run lint` (`actionlint`, `ghalint`) before committing workflow changes (`zizmor` and `rust-release` parity checks run in CI).
 - **Documentation**: Document each workflow in `docs/workflows/<name>.md` and add an entry to `docs/README.md`.
 - **Cross-repository edits**: When updating another repository to call workflows from this repository, create a git worktree under `.git-worktree/` inside this repository.
 
