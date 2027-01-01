@@ -56,15 +56,15 @@ jobs:
             echo "semver-regex must not be empty." >&2
             exit 1
           fi
-          if [[ "${tag_name}" =~ ${semver_regex} ]]; then
+          rc=0
+          [[ "${tag_name}" =~ ${semver_regex} ]] || rc=$?
+          if [ "$rc" -eq 0 ]; then
             echo "Tag '${tag_name}' matches format '${semver_regex}'."
+          elif [ "$rc" -eq 2 ]; then
+            echo "Invalid semver-regex: '${semver_regex}'." >&2
+            exit 1
           else
-            rc=$?
-            if [ "$rc" -eq 2 ]; then
-              echo "Invalid semver-regex: '${semver_regex}'." >&2
-            else
-              echo "Tag '${tag_name}' does not match SemVer format (${semver_regex})." >&2
-            fi
+            echo "Tag '${tag_name}' does not match SemVer format (${semver_regex})." >&2
             exit 1
           fi
 
