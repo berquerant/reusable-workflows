@@ -37,7 +37,7 @@ jobs:
 
 ## Security
 
-`pre-release-command` is executed as a shell command in a job holding `contents: write`. Pass only trusted, static values, and call this workflow only from protected branches or release tags.
+`pre-release-command` runs in a separate `pre-release` job with `contents: read` only (no write credentials); the `release` job (`contents: write`) only runs when `pre-release` succeeds or is skipped. Pass only trusted, static values, and call this workflow only from protected branches or release tags.
 
 ## Permissions
 

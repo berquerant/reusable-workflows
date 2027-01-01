@@ -35,8 +35,36 @@ on:
         default: 15
 
 jobs:
+  pre-release:
+    name: Pre-release checks
+    if: inputs.pre-release-command != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read # run pre-release checks without write credentials
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0 # match release checkout depth for tests/checks that inspect history
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: false # disable cache for clean, reproducible release checks
+          check-latest: false # pin to go.mod version for reproducible release checks
+      - name: Download Go modules
+        run: go mod download
+      - name: Pre-release checks
+        env:
+          PRE_RELEASE_COMMAND: ${{ inputs.pre-release-command }}
+        run: bash -euo pipefail -c "$PRE_RELEASE_COMMAND"
+
   release:
     name: Release
+    needs: pre-release
+    if: ${{ !cancelled() && (needs.pre-release.result == 'success' || needs.pre-release.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
@@ -56,11 +84,6 @@ jobs:
           check-latest: false # pin to go.mod version for reproducible release builds
       - name: Download Go modules
         run: go mod download
-      - name: Pre-release checks
-        if: inputs.pre-release-command != ''
-        env:
-          PRE_RELEASE_COMMAND: ${{ inputs.pre-release-command }}
-        run: bash -euo pipefail -c "$PRE_RELEASE_COMMAND"
       - name: Set release environment variables
         env:
           INPUT_VERSION_PACKAGE: ${{ inputs.version-package }}

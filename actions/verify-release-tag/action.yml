@@ -35,11 +35,21 @@ runs:
           echo "tag-name is empty." >&2
           exit 1
         fi
-        if [[ ! "${tag_name}" =~ ${semver_regex} ]]; then
-          echo "Tag '${tag_name}' does not match SemVer format (${semver_regex})." >&2
+        if [[ -z "${semver_regex}" ]]; then
+          echo "semver-regex must not be empty." >&2
           exit 1
         fi
-        echo "Tag '${tag_name}' matches format '${semver_regex}'."
+        if [[ "${tag_name}" =~ ${semver_regex} ]]; then
+          echo "Tag '${tag_name}' matches format '${semver_regex}'."
+        else
+          rc=$?
+          if [ "$rc" -eq 2 ]; then
+            echo "Invalid semver-regex: '${semver_regex}'." >&2
+          else
+            echo "Tag '${tag_name}' does not match SemVer format (${semver_regex})." >&2
+          fi
+          exit 1
+        fi
 
     - name: Verify target commit is on target branch
       shell: bash
@@ -50,16 +60,20 @@ runs:
         set -euo pipefail
         target_sha="${INPUT_TARGET_SHA:-${GITHUB_SHA}}"
         target_branch="${INPUT_TARGET_BRANCH}"
-        if [[ -z "${target_branch}" ]]; then
-          echo "target-branch must not be empty." >&2
+        if [[ -z "${target_sha}" || "${target_sha}" == -* || "${target_sha}" == *$'\n'* || "${target_sha}" == *$'\r'* ]]; then
+          echo "Invalid target-sha: '${target_sha}'." >&2
+          exit 1
+        fi
+        if [[ -z "${target_branch}" || "${target_branch}" == *..* || "${target_branch}" == /* || "${target_branch}" == -* || "${target_branch}" == *$'\n'* || "${target_branch}" == *$'\r'* ]]; then
+          echo "Invalid target-branch: '${target_branch}'." >&2
           exit 1
         fi
         branch_ref="refs/remotes/origin/${target_branch}"
-        if ! git rev-parse --verify "${branch_ref}" >/dev/null; then
+        if ! git rev-parse --verify --end-of-options "${branch_ref}^{commit}" >/dev/null; then
           echo "${branch_ref} not found. Ensure actions/checkout uses fetch-depth: 0." >&2
           exit 1
         fi
-        if ! git merge-base --is-ancestor "${target_sha}^{commit}" "${branch_ref}"; then
+        if ! git merge-base --is-ancestor -- "${target_sha}^{commit}" "${branch_ref}"; then
           echo "Commit '${target_sha}' is not an ancestor of origin/${target_branch}." >&2
           exit 1
         fi

@@ -71,3 +71,11 @@ Requires a prior `actions/checkout` step with `fetch-depth: 0`.
 | `target-sha` | no | `""` | Commit SHA or ref to check for ancestry (defaults to `GITHUB_SHA` when empty) |
 | `target-branch` | no | `main` | Target branch on `origin` whose history must contain `target-sha` |
 | `semver-regex` | no | `^v(0\|[1-9][0-9]*)\.(0\|[1-9][0-9]*)\.(0\|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$` | Bash extended regex that `tag-name` must match |
+
+## Security
+
+- External action references in `setup-go`, `setup-rust`, and `setup-buildx` are pinned to full 40-character commit SHAs with version comments.
+- Pass only trusted, static values to action inputs; never pass untrusted PR metadata or `workflow_dispatch` inputs directly.
+- `actions/shellcheck` splits `files` with `read -ra` (no pathname glob expansion) and discovers tracked scripts with `git ls-files -z`.
+- `actions/verify-release-tag` passes all inputs via `env:`, rejects empty or invalid `semver-regex` values, rejects `..` / leading `-` or `/` / control characters in `target-branch` and `target-sha`, and terminates git options with `--end-of-options` / `--`.
+- `actions/setup-buildx` defaults `buildkitd-config-inline` to use `mirror.gcr.io` as a mirror for `docker.io`; override it explicitly if your policy requires direct registry pulls or a different mirror.

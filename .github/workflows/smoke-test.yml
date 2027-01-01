@@ -92,6 +92,49 @@ jobs:
           tag-name: v1.2.3-rc.1
           target-sha: refs/remotes/origin/main
           target-branch: main
+      - name: Run verify-release-tag action (expect fail on invalid tag)
+        id: neg-invalid-tag
+        continue-on-error: true
+        uses: ./actions/verify-release-tag # zizmor: ignore[self-repository]
+        with:
+          tag-name: not-a-semver
+          target-sha: refs/remotes/origin/main
+          target-branch: main
+      - name: Run verify-release-tag action (expect fail on empty regex)
+        id: neg-empty-regex
+        continue-on-error: true
+        uses: ./actions/verify-release-tag # zizmor: ignore[self-repository]
+        with:
+          tag-name: v1.2.3
+          semver-regex: ""
+          target-sha: refs/remotes/origin/main
+          target-branch: main
+      - name: Run verify-release-tag action (expect fail on invalid target-branch)
+        id: neg-invalid-branch
+        continue-on-error: true
+        uses: ./actions/verify-release-tag # zizmor: ignore[self-repository]
+        with:
+          tag-name: v1.2.3
+          target-sha: refs/remotes/origin/main
+          target-branch: ../main
+      - name: Assert negative cases failed
+        env:
+          INVALID_TAG_OUTCOME: ${{ steps.neg-invalid-tag.outcome }}
+          EMPTY_REGEX_OUTCOME: ${{ steps.neg-empty-regex.outcome }}
+          INVALID_BRANCH_OUTCOME: ${{ steps.neg-invalid-branch.outcome }}
+        run: |
+          set -euo pipefail
+          for pair in \
+            "neg-invalid-tag:${INVALID_TAG_OUTCOME}" \
+            "neg-empty-regex:${EMPTY_REGEX_OUTCOME}" \
+            "neg-invalid-branch:${INVALID_BRANCH_OUTCOME}"; do
+            name="${pair%%:*}"
+            outcome="${pair#*:}"
+            if [ "$outcome" != "failure" ]; then
+              echo "Expected ${name} to fail, got outcome='${outcome}'" >&2
+              exit 1
+            fi
+          done
 
   verify-release-tag-workflow:
     permissions:

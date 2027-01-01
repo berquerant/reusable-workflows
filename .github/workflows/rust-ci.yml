@@ -108,7 +108,9 @@ jobs:
           rustup default "$TOOLCHAIN"
           if [ -n "$COMPONENTS" ]; then
             read -ra components <<< "$COMPONENTS"
-            rustup component add "${components[@]}"
+            if [ "${#components[@]}" -gt 0 ]; then
+              rustup component add "${components[@]}"
+            fi
           fi
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2.9.3

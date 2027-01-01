@@ -9,6 +9,8 @@ on:
   pull_request:
     branches:
       - main
+  schedule:
+    - cron: "17 3 * * *" # daily check for upstream action tag drift and new zizmor findings
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -30,6 +32,16 @@ jobs:
         uses: jdx/mise-action@v5.8.0
       - name: Lint
         run: mise run lint
+      - name: Check rust-release parity
+        run: |
+          set -euo pipefail
+          # Ensure shared security/packaging/release blocks stay identical between rust-release and rust-mise-release.
+          diff -u \
+            <(sed -n '/^          tag_name=/,/^  build:/p' .github/workflows/rust-release.yml) \
+            <(sed -n '/^          tag_name=/,/^  build:/p' .github/workflows/rust-mise-release.yml)
+          diff -u \
+            <(sed -n '/^      - name: Install musl tools$/,$p' .github/workflows/rust-release.yml) \
+            <(sed -n '/^      - name: Install musl tools$/,$p' .github/workflows/rust-mise-release.yml)
 
   zizmor:
     name: zizmor

@@ -21,6 +21,7 @@ jobs:
 | :--- | :--- | :---: | :--- | :--- |
 | `working-directory` | `string` | no | `.` | Working directory containing `pyproject.toml` |
 | `python-version` | `string` | no | `""` | Python version to install via `uv` (uses `.python-version` when empty) |
+| `uv-version` | `string` | no | `""` | Optional pinned `uv` version passed to `astral-sh/setup-uv` (uses action default when empty) |
 | `sync-command` | `string` | no | `uv sync --locked --all-extras --dev` | Shell command to sync Python dependencies |
 | `command` | `string` | no | `make ci` | Shell command to run CI checks |
 | `submodules` | `boolean` | no | `false` | Whether to checkout git submodules |

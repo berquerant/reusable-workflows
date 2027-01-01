@@ -22,6 +22,7 @@ jobs:
 | Input | Type | Required | Default | Description |
 | :--- | :--- | :---: | :--- | :--- |
 | `pre-release-command` | `string` | no | `""` | Optional shell command to run before GoReleaser |
+| `mise-install-args` | `string` | no | `go` | Arguments passed to `jdx/mise-action` `install_args` in the `release` job (defaults to `go` so unrelated tools are skipped) |
 | `version-package` | `string` | no | `""` | Optional `VERSION_PACKAGE` environment variable for GoReleaser |
 | `goreleaser-version` | `string` | no | `v2.20.5` | Pinned GoReleaser version to install |
 | `goreleaser-args` | `string` | no | `release --clean` | Arguments passed to GoReleaser |
@@ -36,7 +37,7 @@ jobs:
 
 ## Security
 
-`pre-release-command` is executed as a shell command in a job holding `contents: write`. Pass only trusted, static values, and call this workflow only from protected branches or release tags.
+`pre-release-command` runs in a separate `pre-release` job with `contents: read` only (no write credentials); the `release` job (`contents: write`) only runs when `pre-release` succeeds or is skipped, and passes `mise-install-args` (default `go`) to skip installing unrelated tools. Pass only trusted, static values, and call this workflow only from protected branches or release tags.
 
 ## Permissions
 
